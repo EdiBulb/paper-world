@@ -35,7 +35,7 @@ export class Boat {
   readonly phase = Math.random() * 6;
 
   constructor(
-    color: string,
+    readonly color: string,
     /** River parameter: 0 = source, 1 = lake. */
     public u: number,
     /** Sideways offset from the centre line, towards a bank. */
@@ -83,6 +83,18 @@ export class Boats {
       if (old >= 0) this.world.root.remove(this.list.splice(old, 1)[0].group);
     }
     return boat;
+  }
+
+  /** Put a saved boat back exactly where it was. */
+  restore(color: string, u: number, lane: number): Boat {
+    const boat = new Boat(color, u, lane);
+    this.world.root.add(boat.group);
+    this.list.push(boat);
+    return boat;
+  }
+
+  snapshot(): { color: string; u: number; lane: number }[] {
+    return this.list.map((b) => ({ color: b.color, u: b.u, lane: b.riding ? 0.28 : b.lane }));
   }
 
   /** Park a boat at the bank on the side of (x, z). */

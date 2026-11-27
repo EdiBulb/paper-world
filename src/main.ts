@@ -6,7 +6,8 @@ import { ALL_PATTERNS, BOAT, BUILD_PATTERNS, DOLL, type FoldPattern } from './pa
 import { PAPER_COLORS, Ui } from './ui';
 import { Boats, type Boat } from './world/Boats';
 import { Character } from './world/Character';
-import { Crafts, FOOTPRINT, type CraftKind } from './world/Crafts';
+import { CRAFT_NAMES, Crafts, FOOTPRINT, type CraftKind } from './world/Crafts';
+import { SAVE_VERSION, clearSave, loadSave, storage, writeSave, type SaveData } from './save';
 import { World } from './world/World';
 
 /**
@@ -23,6 +24,9 @@ const RIDE_SPEED = 1.3;
 const BOARD_REACH = 2.1;
 const LEAP_REACH = 4;
 const BASE_OFFSET = new THREE.Vector3(0, 5.4, 5.0);
+/** Seconds between autosaves. */
+const SAVE_EVERY = 2;
+const OBJECT_NAMES: Record<CraftKind, string> = { tree: '나무를', house: '집을', frog: '개구리를' };
 
 class Game {
   private readonly renderer: THREE.WebGLRenderer;
@@ -47,6 +51,11 @@ class Game {
   /** Reached the plain: building patterns unlocked. */
   private onPlain = false;
   private builtSomething = false;
+  /** "Move" is armed for the selected craft: the next ground tap moves it. */
+  private moving = false;
+  private readonly store = storage();
+  private saveTimer = 0;
+  private resetting = false;
   private flashUntil = 0;
   private unfoldingTile: number | null = null;
 
@@ -117,19 +126,96 @@ class Game {
       this.refresh();
     };
     this.ui.onMuteToggle = () => (this.sfx.muted = !this.sfx.muted);
+    this.ui.onAction = (act) => this.act(act);
+    this.ui.onReset = () => {
+      this.resetting = true;
+      clearSave(this.store);
+      location.reload();
+    };
 
     this.bindInput(canvas);
     window.addEventListener('resize', () => this.resize());
     this.resize();
 
-    this.overlay.open(DOLL, this.color);
+    const saved = loadSave(this.store);
+    if (saved) this.restore(saved);
+    else this.overlay.open(DOLL, this.color);
+    window.addEventListener('pagehide', () => this.save());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.save();
+    });
     this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  // ---------- save ----------
+
+  /** Rebuild the world from a save: open land, boats, crafts, and the doll where it stood. */
+  private restore(s: SaveData): void {
+    this.color = s.color;
+    this.ui.select(s.color);
+    for (const tile of this.world.tiles.slice(0, s.unlocked)) this.world.unlockNow(tile);
+    this.onPlain = s.onPlain;
+    this.builtSomething = s.built;
+    for (const b of s.boats) this.boats.restore(b.color, b.u, b.lane);
+    for (const c of s.crafts) this.crafts.place(c.kind, c.color, c.x, c.z, c.facing);
+    this.player = new Character(s.dollColor);
+    const spot = this.world.nearestWalkable(s.player.x, s.player.z);
+    this.player.place(spot.x, spot.z);
+    this.scene.add(this.player.root);
+    this.focus.copy(spot);
+    this.zoom = 1;
+    this.mode = 'world';
+    this.flash('다시 왔네요!', this.onPlain ? '나의 들판에서 이어서 꾸며요' : '이어서 놀아요');
+    this.refresh();
+  }
+
+  private save(): void {
+    if (!this.player || this.resetting) return;
+    const p = this.player.position;
+    writeSave(this.store, {
+      version: SAVE_VERSION,
+      color: this.color,
+      dollColor: this.player.color,
+      unlocked: this.world.unlockedCount,
+      onPlain: this.onPlain,
+      built: this.builtSomething,
+      player: { x: Math.round(p.x * 1000) / 1000, z: Math.round(p.z * 1000) / 1000 },
+      boats: this.boats.snapshot(),
+      crafts: this.crafts.snapshot(),
+      savedAt: Date.now(),
+    });
+  }
+
+  // ---------- selection ----------
+
+  private act(act: 'move' | 'remove' | 'done'): void {
+    const c = this.crafts.current;
+    if (!c) return;
+    if (act === 'move') {
+      this.moving = !this.moving;
+    } else if (act === 'remove') {
+      this.crafts.remove(c);
+      this.sfx.crinkle(0.5);
+      haptic(15);
+      this.moving = false;
+      this.save();
+    } else {
+      this.crafts.select(null);
+      this.moving = false;
+    }
+    this.refresh();
+  }
+
+  private deselect(): void {
+    this.crafts.select(null);
+    this.moving = false;
   }
 
   // ---------- flow ----------
 
   private startFolding(pattern: FoldPattern): void {
     if (this.mode !== 'world' || this.player?.busy) return;
+    this.deselect();
     this.player?.stop();
     this.pendingBoard = null;
     this.mode = 'folding';
@@ -189,6 +275,7 @@ class Game {
     const player = this.player;
     if (!player) return;
     this.pendingBoard = null;
+    this.deselect();
     this.mode = 'hopping';
     boat.riding = true;
     player.jumpTo(boat.seat().at, () => {
@@ -239,8 +326,11 @@ class Game {
     this.ui.show({
       swatches: folding && ov.phase === 'folding' && ov.untouched,
       close: folding && !isDoll && (ov.phase === 'folding' || ov.phase === 'opening'),
-      fold: this.mode === 'world' && !!this.player,
+      fold: this.mode === 'world' && !!this.player && !this.crafts.current,
+      actions: this.mode === 'world' && !!this.crafts.current,
     });
+    const picked = this.crafts.current;
+    if (picked) this.ui.actionsFor(CRAFT_NAMES[picked.kind], this.moving);
     const menu = this.onPlain ? [BOAT, ...BUILD_PATTERNS] : [BOAT];
     this.ui.setPatterns(menu, this.onPlain && !this.builtSomething ? BUILD_PATTERNS.map((p) => p.id) : []);
     this.ui.steps(folding && ov.phase !== 'alive' ? ov.model.stepIndex : null, ov.pattern.steps.length);
@@ -260,8 +350,10 @@ class Game {
     }
     switch (this.mode) {
       case 'world':
-        if (this.onPlain && !this.builtSomething) this.ui.say('나의 들판에 도착했어요!', '나무·집·개구리를 접어 마음껏 꾸며 보세요');
-        else if (this.onPlain) this.ui.say('나의 들판', `접어서 만든 것 ${this.crafts.count}개 · 계속 꾸며 보세요`);
+        if (picked && this.moving) this.ui.say('옮길 곳을 톡 눌러요', '빈 땅을 누르면 폴짝 옮겨 가요');
+        else if (picked) this.ui.say(`${OBJECT_NAMES[picked.kind]} 골랐어요`, '옮기거나 치울 수 있어요');
+        else if (this.onPlain && !this.builtSomething) this.ui.say('나의 들판에 도착했어요!', '나무·집·개구리를 접어 마음껏 꾸며 보세요');
+        else if (this.onPlain) this.ui.say('나의 들판', `만든 것 ${this.crafts.count}개 · 톡 누르면 옮기거나 치울 수 있어요`);
         else if (!this.boats.list.length) this.ui.say('강 건너가 궁금하다면?', '땅을 톡 누르면 걸어가요 · 종이배를 접어 보세요');
         else this.ui.say('배를 톡 눌러 타 보세요', '배 가까이에서 누르면 올라타요');
         break;
@@ -323,6 +415,35 @@ class Game {
     if (!player || player.busy) return;
 
     if (this.mode === 'world') {
+      const picked = this.crafts.current;
+      if (picked && this.moving) {
+        const to = this.groundPoint(x, y);
+        if (to && this.crafts.move(picked, to.x, to.z)) {
+          this.showMarker(to);
+          this.sfx.boing();
+          this.moving = false;
+          this.refresh();
+          this.save();
+        } else {
+          this.flash('거기엔 놓을 수 없어요', '물이나 다른 것과 겹치지 않는 빈 땅을 눌러요');
+        }
+        return;
+      }
+      const craft = this.crafts.pick(x, y, this.camera, window.innerWidth, window.innerHeight);
+      if (craft) {
+        player.stop();
+        this.pendingBoard = null;
+        this.moving = false;
+        this.crafts.select(craft);
+        if (craft.kind === 'frog') this.sfx.croak();
+        else this.sfx.crinkle(0.2);
+        this.refresh();
+        return;
+      }
+      if (picked) {
+        this.deselect(); // tapping elsewhere lets go, then walks there as usual
+        this.refresh();
+      }
       const boat = this.boats.pick(x, y, this.camera, window.innerWidth, window.innerHeight);
       if (boat) {
         if (boat.position.distanceTo(player.position) < BOARD_REACH) this.board(boat);
@@ -378,6 +499,11 @@ class Game {
     this.updateRide(dt);
     this.boats.update(dt, this.time);
     this.crafts.update(dt, this.time);
+    this.saveTimer += dt;
+    if (this.saveTimer >= SAVE_EVERY && (this.mode === 'world' || this.mode === 'riding')) {
+      this.saveTimer = 0;
+      this.save();
+    }
     this.updatePlayer(dt);
     this.updateMarker(dt);
     this.updateCamera(dt);
@@ -455,6 +581,7 @@ class Game {
       zoom = 1.15;
     } else if (this.player) {
       target = this.player.position.clone().setY(0);
+      if (this.onPlain) zoom = 1.3; // building wants a wider view
     } else {
       target = new THREE.Vector3(0, 0, 0);
       zoom = 1.6;

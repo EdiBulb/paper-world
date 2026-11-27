@@ -40,7 +40,7 @@ export class Character {
   private pop = 0;
   walking = false;
 
-  constructor(color: string) {
+  constructor(readonly color: string) {
     const shape = new THREE.Shape(DOLL_OUTLINE.map(([x, y]) => new THREE.Vector2(x * SCALE, (y + 1.4) * SCALE)));
     const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.07, bevelEnabled: false });
     geo.translate(0, LEG, -0.035);

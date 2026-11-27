@@ -42,3 +42,19 @@ button:focus-visible{outline:3px solid #5aa9e6;outline-offset:3px}
 #patterns button.new{animation:wiggle .9s ease-in-out 3}
 @keyframes wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}
 @media (prefers-reduced-motion:reduce){#patterns button.new{animation:none}}
+#reset{background:var(--card);border-radius:999px;padding:8px 12px;font-size:13px;min-height:40px;white-space:nowrap;color:var(--soft)}
+#actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center;background:var(--card);padding:8px 10px;border-radius:999px}
+#actions .label{font-family:Jua,sans-serif;font-size:15px;color:var(--soft);padding:0 4px 0 6px}
+#actions button{font-family:Jua,sans-serif;font-size:16px;padding:10px 16px;border-radius:999px;min-height:44px}
+#actions button[data-act=move],#actions button[data-act=remove]{background:var(--ink);color:#fff8ec;box-shadow:0 3px 0 rgba(0,0,0,.22)}
+#actions button[data-act=move][aria-pressed=true]{background:#5aa9e6}
+#actions .ghost{background:transparent}
+#dialog{position:fixed;inset:0;display:grid;place-items:center;background:rgba(59,49,39,.35);padding:24px;z-index:10}
+#dialog .card{background:#fffaf0;border-radius:20px;padding:22px 22px 18px;max-width:320px;width:100%;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+#dialog-title{margin:0;font-family:Jua,sans-serif;font-size:20px}
+#dialog .sub{margin:6px 0 16px;color:var(--soft);font-size:15px}
+#dialog .row{display:flex;gap:10px;justify-content:center}
+#dialog button{font-family:Jua,sans-serif;font-size:17px;padding:11px 20px;border-radius:999px;min-height:46px}
+#dialog-yes{background:#e4574a;color:#fff}
+#dialog .ghost{background:#efe6d2}
+@media (max-width:440px){.brand span{display:none}.right{gap:6px}#progress,#reset,#mute{padding:7px 10px;font-size:13px}}

@@ -14,6 +14,8 @@ export class Ui {
   onFold: (patternId: string) => void = () => {};
   onClose: () => void = () => {};
   onMuteToggle: () => boolean = () => false;
+  onAction: (act: 'move' | 'remove' | 'done') => void = () => {};
+  onReset: () => void = () => {};
 
   private readonly msg = $('#msg');
   private readonly sub = $('#sub');
@@ -25,6 +27,9 @@ export class Ui {
   private readonly progress = $('#progress');
   private readonly mute = $<HTMLButtonElement>('#mute');
   private readonly arrow = $('#arrow');
+  private readonly actions = $('#actions');
+  private readonly actionsLabel = $('#actions-label');
+  private readonly dialog = $('#dialog');
 
   constructor(selected: string) {
     this.swatches.innerHTML = PAPER_COLORS.map(
@@ -42,6 +47,19 @@ export class Ui {
       if (btn?.dataset.id) this.onFold(btn.dataset.id);
     });
     this.closeBtn.addEventListener('click', () => this.onClose());
+    this.actions.addEventListener('click', (e) => {
+      const act = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]')?.dataset.act;
+      if (act === 'move' || act === 'remove' || act === 'done') this.onAction(act);
+    });
+    $('#reset').addEventListener('click', () => {
+      this.dialog.hidden = false;
+      $<HTMLButtonElement>('#dialog-no').focus();
+    });
+    $('#dialog-no').addEventListener('click', () => (this.dialog.hidden = true));
+    $('#dialog-yes').addEventListener('click', () => this.onReset());
+    this.dialog.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this.dialog.hidden = true;
+    });
     this.mute.addEventListener('click', () => {
       this.mute.textContent = this.onMuteToggle() ? '소리 끔' : '소리 켬';
     });
@@ -60,7 +78,8 @@ export class Ui {
     this.dots.innerHTML = Array.from({ length: total }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('');
   }
 
-  show(parts: { swatches: boolean; fold: boolean; close: boolean }): void {
+  show(parts: { swatches: boolean; fold: boolean; close: boolean; actions?: boolean }): void {
+    this.actions.hidden = !parts.actions;
     this.swatches.hidden = !parts.swatches;
     this.patterns.hidden = !parts.fold;
     this.closeBtn.hidden = !parts.close;
@@ -74,6 +93,12 @@ export class Ui {
     this.patterns.innerHTML =
       '<span class="label">접기</span>' +
       items.map((i) => `<button type="button" data-id="${i.id}" class="${fresh.includes(i.id) ? 'new' : ''}">${i.name}</button>`).join('');
+  }
+
+  /** Label the action bar with what's selected, and show whether "move" is armed. */
+  actionsFor(name: string, moving: boolean): void {
+    this.actionsLabel.textContent = name;
+    this.actions.querySelector('[data-act=move]')!.setAttribute('aria-pressed', String(moving));
   }
 
   land(open: number, total: number): void {
