@@ -1,77 +1,64 @@
 import * as THREE from 'three';
 import './style.css';
 import { Sfx, haptic } from './audio';
-import { Confetti } from './fx/Confetti';
-import { paperMaterial } from './materials';
-import { PaperModel } from './paper/PaperModel';
-import { PaperView } from './paper/PaperView';
-import { BOAT } from './paper/patterns';
-import { PAPER_COLORS, Ui, type GameState } from './ui';
-import { Boats } from './world/Boats';
-import { Diorama } from './world/Diorama';
+import { FoldOverlay } from './fold/FoldOverlay';
+import { BOAT, DOLL, type FoldPattern } from './paper/patterns';
+import { PAPER_COLORS, Ui } from './ui';
+import { Boats, type Boat } from './world/Boats';
+import { Character } from './world/Character';
+import { World } from './world/World';
 
-/** The folding desk floats well above the diorama so the two never share a frame. */
-const STATION = new THREE.Vector3(0, 30, 0);
-/** Release past this much progress and the fold completes; otherwise it springs back. */
-const COMMIT_AT = 0.42;
-const TAN_HALF_FOV = Math.tan(THREE.MathUtils.degToRad(21));
+/**
+ * folding   – the fold overlay is up (first the doll, later boats)
+ * world     – walking around
+ * hopping   – mid-jump into or out of a boat (input ignored)
+ * riding    – drifting downstream
+ * unfolding – a new sheet of land is opening ahead of the boat
+ */
+type Mode = 'folding' | 'world' | 'hopping' | 'riding' | 'unfolding';
 
-interface View {
-  pos: THREE.Vector3;
-  target: THREE.Vector3;
-}
-
-interface Tween {
-  from: View;
-  to: View;
-  t: number;
-  duration: number;
-  done?: () => void;
-}
-
-const easeInOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+/** Units per second a boat drifts while ridden. */
+const RIDE_SPEED = 1.3;
+const BOARD_REACH = 2.1;
+const LEAP_REACH = 4;
+const BASE_OFFSET = new THREE.Vector3(0, 5.4, 5.0);
 
 class Game {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
-  private readonly camTarget = new THREE.Vector3();
   private readonly sun = new THREE.DirectionalLight(0xffffff, 2.1);
   private readonly timer = new THREE.Timer();
 
-  private readonly model = new PaperModel(BOAT);
-  private readonly paper: PaperView;
-  /** Outer group spins and pulses about the paper's centre; the view inside is offset to stay centred. */
-  private readonly holder = new THREE.Group();
-  private readonly world = new Diorama();
-  private readonly boats = new Boats(this.world);
-  private readonly confetti = new Confetti(this.scene);
   private readonly sfx = new Sfx();
+  private readonly world = new World();
+  private readonly boats = new Boats(this.world);
+  private readonly overlay: FoldOverlay;
   private readonly ui: Ui;
+  private player: Character | null = null;
 
-  private state: GameState = 'fold';
+  private mode: Mode = 'folding';
   private color: string = PAPER_COLORS[0].hex;
-  private launched = 0;
   private time = 0;
-
-  // folding
-  private settleTo: 0 | 1 | null = null;
-  private bump = 0;
-  private readonly offset = new THREE.Vector2();
-  private readonly offsetTarget = new THREE.Vector2();
-
-  // the "comes alive" moment
-  private aliveT = 0;
-  private flying = false;
+  private ride: Boat | null = null;
+  private pendingBoard: Boat | null = null;
+  private atLake = false;
+  private flashUntil = 0;
+  private unfoldingTile: number | null = null;
 
   // camera
+  private readonly focus = new THREE.Vector3();
+  private readonly lookAt = new THREE.Vector3();
   private yaw = 0;
   private yawTarget = 0;
-  private tween: Tween | null = null;
+  private zoom = 1.6;
 
   // input
   private pointer: { id: number; x: number; y: number; lastX: number; moved: number } | null = null;
-  private readonly scratch = new THREE.Vector3();
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private readonly marker: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  private markerT = 1;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -82,143 +69,168 @@ class Game {
     this.scene.background = new THREE.Color('#e9dcc4');
     this.scene.add(new THREE.HemisphereLight(0xfff4e2, 0x8f7f66, 1.7));
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
-    Object.assign(this.sun.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 0.5, far: 40 });
+    this.sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(this.sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 0.5, far: 50 });
     this.sun.shadow.bias = -0.0008;
-    this.scene.add(this.sun, this.sun.target);
+    this.scene.add(this.sun, this.sun.target, this.world.root);
 
-    const desk = new THREE.Mesh(new THREE.PlaneGeometry(30, 16), paperMaterial('#dccaa8'));
-    desk.position.copy(STATION).add(new THREE.Vector3(0, 0, -0.03));
-    desk.receiveShadow = true;
-    this.scene.add(desk);
+    this.marker = new THREE.Mesh(
+      new THREE.RingGeometry(0.16, 0.24, 28).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 }),
+    );
+    this.marker.position.y = 0.03;
+    this.scene.add(this.marker);
 
-    this.paper = new PaperView(this.model, this.color);
-    this.holder.position.copy(STATION);
-    this.holder.add(this.paper.root);
-    this.scene.add(this.holder, this.world.root);
+    this.overlay = new FoldOverlay(this.sfx, this.color);
+    this.overlay.onChange = () => this.refresh();
+    this.overlay.onFinished = (pattern, color) => this.brought(pattern, color);
+
+    this.world.onLanded = () => {
+      this.sfx.crinkle(0.7);
+      haptic(20);
+    };
+    this.world.onUnlocked = () => {
+      this.sfx.chime();
+      this.unfoldingTile = null;
+      if (this.mode === 'unfolding') this.mode = 'riding';
+      this.refresh();
+    };
 
     this.ui = new Ui(this.color);
     this.ui.onColor = (hex) => {
       this.color = hex;
-      this.paper.setColor(hex);
-      this.sfx.crinkle(0.25);
+      this.overlay.setColor(hex);
     };
-    this.ui.onAgain = () => this.newSheet();
+    this.ui.onFold = () => this.startFolding(BOAT);
+    this.ui.onClose = () => {
+      this.overlay.cancel();
+      this.mode = 'world';
+      this.refresh();
+    };
     this.ui.onMuteToggle = () => (this.sfx.muted = !this.sfx.muted);
 
     this.bindInput(canvas);
     window.addEventListener('resize', () => this.resize());
     this.resize();
-    this.lightFor('desk');
-    this.snapCamera(this.deskView());
-    this.refresh();
+
+    this.overlay.open(DOLL, this.color);
     this.renderer.setAnimationLoop(() => this.frame());
   }
 
-  // ---------- state changes ----------
+  // ---------- flow ----------
 
-  private refresh(): void {
-    this.paper.showGuide(this.state === 'fold');
-    this.ui.render({
-      state: this.state,
-      step: this.model.stepIndex,
-      totalSteps: BOAT.steps.length,
-      stepLabel: this.model.currentStep?.label,
-      launched: this.launched,
-    });
+  private startFolding(pattern: FoldPattern): void {
+    if (this.mode !== 'world' || this.player?.busy) return;
+    this.player?.stop();
+    this.pendingBoard = null;
+    this.mode = 'folding';
+    this.overlay.open(pattern, this.color);
   }
 
-  private landFold(): void {
-    this.model.commit();
-    this.paper.progress = 0;
-    this.paper.update();
-    this.sfx.crinkle(0.6);
-    haptic(14);
-    const [cx, cy] = this.model.centre();
-    this.offsetTarget.set(-cx, -cy);
-    this.bump = 1;
-    if (this.model.isComplete) this.state = 'ready';
+  /** The overlay finished a piece: put it into the world. */
+  private brought(pattern: FoldPattern, color: string): void {
+    if (pattern.id === DOLL.id) {
+      this.player = new Character(color);
+      const home = this.world.nearestWalkable(-2.0, 2.2); // just in front of the house
+      this.player.place(home.x, home.z);
+      this.scene.add(this.player.root);
+    } else if (this.player) {
+      const p = this.player.position;
+      this.boats.spawnNear(p.x, p.z, color);
+    }
+    this.sfx.boing();
+    this.mode = 'world';
     this.refresh();
   }
 
-  private dropFold(): void {
-    this.model.cancel();
-    this.paper.progress = 0;
-    this.paper.update();
-    this.refresh();
-  }
-
-  private comeAlive(): void {
-    this.state = 'alive';
-    this.aliveT = 0;
-    this.flying = false;
-    this.sfx.chime();
-    haptic(25);
-    const scrap = PAPER_COLORS.map((c) => c.hex);
-    this.confetti.burst(STATION.clone().add(new THREE.Vector3(0, 0, 0.3)), [this.color, this.color, ...scrap]);
-    this.refresh();
-  }
-
-  private newSheet(): void {
-    this.sfx.unlock();
-    this.state = 'toFold';
-    this.model.reset();
-    this.paper.progress = 0;
-    this.paper.update();
-    this.offset.set(0, 0);
-    this.offsetTarget.set(0, 0);
-    this.holder.visible = true;
-    this.holder.rotation.set(0, 0, 0);
-    this.holder.scale.setScalar(1);
-    this.lightFor('desk');
-    this.refresh();
-    this.flyTo(this.deskView(), 1.4, () => {
-      this.state = 'fold';
+  private board(boat: Boat): void {
+    const player = this.player;
+    if (!player) return;
+    this.pendingBoard = null;
+    this.mode = 'hopping';
+    boat.riding = true;
+    player.jumpTo(boat.seat().at, () => {
+      this.ride = boat;
+      this.mode = 'riding';
+      this.sfx.boing();
       this.refresh();
     });
+    this.refresh();
   }
 
-  // ---------- camera & light ----------
-
-  private deskView(): View {
-    // Pull back on narrow (portrait) screens so the whole sheet fits.
-    const fit = Math.max(1, 1.4 / (TAN_HALF_FOV * this.camera.aspect) / 6);
-    return {
-      pos: new THREE.Vector3(0, -1.3, 6).multiplyScalar(fit).add(STATION),
-      target: STATION.clone().add(new THREE.Vector3(0, -0.15, 0)),
-    };
-  }
-
-  private worldView(): View {
-    const dist = Math.max(14, 4.3 / (TAN_HALF_FOV * this.camera.aspect));
-    const dir = new THREE.Vector3(Math.sin(this.yaw) * 0.62, 0.78, Math.cos(this.yaw) * 0.62).normalize();
-    return { pos: dir.multiplyScalar(dist), target: new THREE.Vector3(0, -0.6, 0.3) };
-  }
-
-  private flyTo(to: View, duration: number, done?: () => void): void {
-    this.tween = { from: { pos: this.camera.position.clone(), target: this.camTarget.clone() }, to, t: 0, duration, done };
-  }
-
-  private snapCamera(v: View): void {
-    this.camera.position.copy(v.pos);
-    this.camTarget.copy(v.target);
-    this.camera.lookAt(this.camTarget);
-  }
-
-  private lightFor(where: 'desk' | 'world'): void {
-    if (where === 'world') {
-      this.sun.position.set(5, 11, 6);
-      this.sun.target.position.set(0, 0, 0);
-    } else {
-      this.sun.position.copy(STATION).add(new THREE.Vector3(-2.5, 3.5, 6));
-      this.sun.target.position.copy(STATION);
+  /** Leave the boat towards a tapped point: hop to the first standable spot on the way there. */
+  private disembark(target: THREE.Vector3): void {
+    const boat = this.ride;
+    const player = this.player;
+    if (!boat || !player) return;
+    const from = boat.position.clone().setY(0);
+    const dir = target.clone().sub(from).setY(0);
+    const len = Math.min(dir.length(), LEAP_REACH);
+    dir.normalize();
+    for (let s = 0.3; s <= len; s += 0.1) {
+      const q = from.clone().addScaledVector(dir, s);
+      if (this.world.walkable(q.x, q.z)) {
+        this.mode = 'hopping';
+        this.boats.dock(boat, q.x, q.z);
+        player.jumpTo(q, () => {
+          this.ride = null;
+          this.mode = 'world';
+          this.refresh();
+        });
+        this.refresh();
+        return;
+      }
     }
+    this.flash('조금 더 가까운 강가를 눌러 주세요');
   }
 
-  private resize(): void {
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
-    this.camera.aspect = window.innerWidth / window.innerHeight;
-    this.camera.updateProjectionMatrix();
+  private flash(main: string, sub = ''): void {
+    this.ui.say(main, sub);
+    this.flashUntil = this.time + 2.2;
+  }
+
+  /** Push everything the UI shows from the current state. */
+  private refresh(): void {
+    const ov = this.overlay;
+    const folding = this.mode === 'folding' && ov.visible;
+    const isDoll = ov.pattern.id === DOLL.id;
+    this.ui.show({
+      swatches: folding && ov.phase === 'folding' && ov.untouched,
+      close: folding && !isDoll && (ov.phase === 'folding' || ov.phase === 'opening'),
+      fold: this.mode === 'world' && !!this.player,
+    });
+    this.ui.steps(folding && ov.phase !== 'alive' ? ov.model.stepIndex : null, ov.pattern.steps.length);
+    if (this.player) this.ui.land(this.world.unlockedCount, this.world.tiles.length);
+    if (this.time < this.flashUntil) return;
+
+    if (folding) {
+      if (ov.phase === 'ready') {
+        this.ui.say(isDoll ? '톡 누르면 내가 깨어나요' : '톡 누르면 배로 펼쳐져요', isDoll ? '이 종이 인형이 바로 나예요' : '접은 모자를 펼치면 종이배가 돼요');
+      } else if (ov.phase === 'alive') {
+        this.ui.say('짠!');
+      } else {
+        const step = ov.model.currentStep;
+        this.ui.say(step?.label ?? '', ov.untouched ? (isDoll ? '먼저 나를 만들 종이 색을 골라요' : '종이배 색을 골라요') : '');
+      }
+      return;
+    }
+    switch (this.mode) {
+      case 'world':
+        if (!this.boats.list.length) this.ui.say('강 건너가 궁금하다면?', '땅을 톡 누르면 걸어가요 · 종이배를 접어 보세요');
+        else if (this.atLake && this.world.unlockedCount === this.world.tiles.length) this.ui.say('세 장의 땅을 모두 펼쳤어요', '더 넓은 세상은 다음 업데이트에서!');
+        else this.ui.say('배를 톡 눌러 타 보세요', '배 가까이에서 누르면 올라타요');
+        break;
+      case 'riding':
+        this.ui.say(this.atLake ? '호수에 도착했어요!' : '강을 따라 내려가요', '강가를 톡 누르면 내려요');
+        break;
+      case 'unfolding': {
+        const tile = this.unfoldingTile !== null ? this.world.tiles[this.unfoldingTile] : null;
+        this.ui.say('새 땅이 펼쳐져요!', tile?.name ?? '');
+        break;
+      }
+      case 'hopping':
+        break;
+    }
   }
 
   // ---------- input ----------
@@ -232,9 +244,7 @@ class Game {
         /* synthetic events can't be captured */
       }
       this.pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, moved: 0 };
-      if (this.state === 'fold' && this.settleTo === null && !this.model.activeStep && this.model.begin()) {
-        this.ui.hideSwatches();
-      }
+      if (this.overlay.visible && this.overlay.down()) this.ui.show({ swatches: false, fold: false, close: false });
     });
 
     canvas.addEventListener('pointermove', (e) => {
@@ -243,16 +253,10 @@ class Game {
       const dx = e.clientX - p.x;
       const dy = e.clientY - p.y;
       p.moved = Math.max(p.moved, Math.hypot(dx, dy));
-      const step = this.model.activeStep;
-      if (this.state === 'fold' && step && this.settleTo === null) {
-        // Progress = how far the finger travelled along the fold's swipe direction.
-        const reach = Math.min(window.innerWidth, window.innerHeight) * 0.32;
-        const next = THREE.MathUtils.clamp((dx * step.swipe[0] + dy * step.swipe[1]) / reach, 0, 1);
-        if (Math.floor(next * 4) > Math.floor(this.paper.progress * 4)) this.sfx.crinkle(0.12);
-        this.paper.progress = next;
-        this.paper.update();
-      } else if (this.state === 'world') {
-        this.yawTarget = THREE.MathUtils.clamp(this.yawTarget - (e.clientX - p.lastX) * 0.006, -1, 1);
+      if (this.overlay.visible) {
+        this.overlay.drag(dx, dy, Math.min(window.innerWidth, window.innerHeight));
+      } else if (p.moved > 12) {
+        this.yawTarget = THREE.MathUtils.clamp(this.yawTarget - (e.clientX - p.lastX) * 0.006, -1.2, 1.2);
       }
       p.lastX = e.clientX;
     });
@@ -261,115 +265,175 @@ class Game {
       const p = this.pointer;
       if (!p || e.pointerId !== p.id) return;
       this.pointer = null;
-      const tap = p.moved < 10;
-      if (this.state === 'fold' && this.model.activeStep && this.settleTo === null) {
-        this.settleTo = this.paper.progress > COMMIT_AT ? 1 : 0;
-      } else if (this.state === 'ready' && tap) {
-        this.comeAlive();
-      } else if (this.state === 'world' && tap) {
-        if (this.boats.hopNear(e.clientX, e.clientY, this.camera, window.innerWidth, window.innerHeight)) {
-          this.sfx.boing();
-          haptic(10);
-        }
-      }
+      const tap = p.moved < 12;
+      if (this.overlay.visible) this.overlay.up(tap);
+      else if (tap) this.tap(e.clientX, e.clientY);
     };
     canvas.addEventListener('pointerup', release);
     canvas.addEventListener('pointercancel', release);
   }
 
+  private tap(x: number, y: number): void {
+    const player = this.player;
+    if (!player || player.busy) return;
+
+    if (this.mode === 'world') {
+      const boat = this.boats.pick(x, y, this.camera, window.innerWidth, window.innerHeight);
+      if (boat) {
+        if (boat.position.distanceTo(player.position) < BOARD_REACH) this.board(boat);
+        else {
+          this.pendingBoard = boat;
+          player.moveTo(boat.position.x, boat.position.z);
+        }
+        return;
+      }
+    }
+
+    const point = this.groundPoint(x, y);
+    if (!point) return;
+    this.showMarker(point);
+    if (this.mode === 'world') {
+      this.pendingBoard = null;
+      player.moveTo(point.x, point.z);
+    } else if (this.mode === 'riding') {
+      this.disembark(point);
+    }
+  }
+
+  private groundPoint(x: number, y: number): THREE.Vector3 | null {
+    const ndc = new THREE.Vector2((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    return this.raycaster.ray.intersectPlane(this.groundPlane, new THREE.Vector3());
+  }
+
+  private showMarker(p: THREE.Vector3): void {
+    this.marker.position.set(p.x, 0.03, p.z);
+    this.markerT = 0;
+  }
+
   // ---------- loop ----------
+
+  private resize(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.overlay.resize(w / h);
+  }
 
   private frame(): void {
     this.timer.update();
     const dt = Math.min(this.timer.getDelta(), 0.05);
     this.time += dt;
+    const wasFlashing = this.time - dt < this.flashUntil;
 
-    this.updateFolding(dt);
-    this.updateAlive(dt);
-    this.confetti.update(dt);
+    this.overlay.update(dt, this.time);
     this.world.update(dt);
+    this.updateRide(dt);
     this.boats.update(dt, this.time);
+    this.updatePlayer(dt);
+    this.updateMarker(dt);
     this.updateCamera(dt);
-    this.updateArrow();
 
+    const arrow = this.overlay.arrow(window.innerWidth, window.innerHeight);
+    if (arrow) this.ui.pointArrow(arrow.x, arrow.y, arrow.angle);
+    else this.ui.hideArrow();
+    if (wasFlashing && this.time >= this.flashUntil) this.refresh();
+
+    this.renderer.autoClear = true;
     this.renderer.render(this.scene, this.camera);
+    if (this.overlay.visible) {
+      this.renderer.autoClear = false;
+      this.renderer.clearDepth();
+      this.renderer.render(this.overlay.scene, this.overlay.camera);
+    }
   }
 
-  private updateFolding(dt: number): void {
-    if (this.settleTo !== null) {
-      const to = this.settleTo;
-      const d = to - this.paper.progress;
-      this.paper.progress += Math.sign(d) * Math.min(Math.abs(d), dt * (to ? 3.2 : 4.5));
-      this.paper.update();
-      if (Math.abs(to - this.paper.progress) < 1e-4) {
-        this.settleTo = null;
-        if (to) this.landFold();
-        else this.dropFold();
+  private updateRide(dt: number): void {
+    const boat = this.ride;
+    if (!boat || this.mode !== 'riding') return;
+    const lakeU = 1 - 1.1 / this.world.length;
+    const nextU = Math.min(lakeU, boat.u + (RIDE_SPEED / this.world.length) * dt);
+    // Look a little ahead so the boat stops before the closed page, not inside it.
+    const ahead = this.world.river.getPointAt(Math.min(lakeU, nextU + 0.4 / this.world.length));
+    const tile = this.world.tileAt(ahead.z);
+    if (tile && !tile.unlocked) {
+      this.world.unlock(tile);
+      this.unfoldingTile = tile.index;
+      this.mode = 'unfolding';
+      this.refresh();
+      return;
+    }
+    boat.u = nextU;
+    boat.lane *= Math.exp(-dt * 2);
+    if (nextU >= lakeU && !this.atLake) {
+      this.atLake = true;
+      this.refresh();
+    }
+  }
+
+  private updatePlayer(dt: number): void {
+    const player = this.player;
+    if (!player) return;
+    if ((this.mode === 'riding' || this.mode === 'unfolding') && this.ride) {
+      const seat = this.ride.seat();
+      player.sit(seat.at, seat.heading);
+    }
+    player.update(dt, this.time, this.world);
+
+    if (this.pendingBoard && this.mode === 'world') {
+      if (this.pendingBoard.position.distanceTo(player.position) < BOARD_REACH) {
+        player.stop();
+        this.board(this.pendingBoard);
+      } else if (!player.walking) {
+        this.pendingBoard = null;
+        this.flash('배 가까이 가서 눌러 주세요');
       }
     }
-    this.offset.lerp(this.offsetTarget, 1 - Math.exp(-dt * 6));
-    this.paper.root.position.set(this.offset.x, this.offset.y, 0);
-    if (this.state === 'fold' || this.state === 'ready') {
-      this.bump = Math.max(0, this.bump - dt * 3);
-      const breathe = this.state === 'ready' ? 0.03 * Math.sin(this.time * 4) : 0;
-      this.holder.scale.setScalar(1 + 0.05 * Math.sin(this.bump * Math.PI) + breathe);
-    }
   }
 
-  private updateAlive(dt: number): void {
-    if (this.state !== 'alive') return;
-    this.aliveT += dt;
-    const k = Math.min(1, this.aliveT / 0.6);
-    this.holder.rotation.y = k * k * Math.PI * 3;
-    this.holder.scale.setScalar(Math.max(0.001, 1 - k * k));
-    if (k >= 1) this.holder.visible = false;
-    if (this.aliveT > 0.7 && !this.flying) {
-      this.flying = true;
-      this.lightFor('world');
-      this.flyTo(this.worldView(), 1.7, () => {
-        this.state = 'world';
-        this.launched++;
-        this.boats.spawn(this.color);
-        this.sfx.boing();
-        this.refresh();
-      });
-    }
+  private updateMarker(dt: number): void {
+    this.markerT = Math.min(1, this.markerT + dt * 1.6);
+    this.marker.material.opacity = 0.8 * (1 - this.markerT);
+    this.marker.scale.setScalar(0.6 + this.markerT * 0.8);
   }
 
   private updateCamera(dt: number): void {
-    this.yaw += (this.yawTarget - this.yaw) * (1 - Math.exp(-dt * 5));
-    if (this.tween) {
-      const tw = this.tween;
-      tw.t += dt;
-      const e = easeInOut(Math.min(1, tw.t / tw.duration));
-      this.camera.position.lerpVectors(tw.from.pos, tw.to.pos, e);
-      this.camTarget.lerpVectors(tw.from.target, tw.to.target, e);
-      if (tw.t >= tw.duration) {
-        this.tween = null;
-        tw.done?.();
-      }
+    // What to look at, and how far back to stand.
+    let target: THREE.Vector3;
+    let zoom = 1;
+    if (this.mode === 'unfolding' && this.unfoldingTile !== null) {
+      const tile = this.world.tiles[this.unfoldingTile];
+      target = new THREE.Vector3(0, 0, (tile.zNear + tile.centreZ) / 2);
+      zoom = 1.45;
+    } else if (this.ride) {
+      target = this.ride.position.clone().setY(0);
+      zoom = 1.15;
+    } else if (this.player) {
+      target = this.player.position.clone().setY(0);
     } else {
-      const v = this.state === 'world' ? this.worldView() : this.deskView();
-      this.camera.position.copy(v.pos);
-      this.camTarget.copy(v.target);
+      target = new THREE.Vector3(0, 0, 0);
+      zoom = 1.6;
     }
-    this.camera.lookAt(this.camTarget);
-  }
+    const k = 1 - Math.exp(-dt * 3.5);
+    this.focus.lerp(target, k);
+    this.zoom += (zoom - this.zoom) * k;
+    this.yaw += (this.yawTarget - this.yaw) * (1 - Math.exp(-dt * 5));
 
-  private updateArrow(): void {
-    const step = this.model.currentStep;
-    if (this.state !== 'fold' || !step || this.model.activeStep || this.settleTo !== null || this.tween) {
-      this.ui.hideArrow();
-      return;
-    }
-    this.scratch.set(step.movingSide[0], step.movingSide[1], 0.05);
-    this.paper.root.localToWorld(this.scratch).project(this.camera);
-    this.ui.pointArrow(
-      ((this.scratch.x + 1) / 2) * window.innerWidth,
-      ((1 - this.scratch.y) / 2) * window.innerHeight,
-      Math.atan2(step.swipe[1], step.swipe[0]),
-    );
+    // Portrait screens need more distance to show the same width.
+    const fit = Math.max(1, 0.62 / this.camera.aspect) * this.zoom;
+    const offset = BASE_OFFSET.clone().multiplyScalar(fit).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
+    this.camera.position.copy(this.focus).add(offset);
+    this.lookAt.copy(this.focus).add(new THREE.Vector3(0, 0.3, 0));
+    this.camera.lookAt(this.lookAt);
+
+    // Keep the shadow camera centred on what we're looking at.
+    this.sun.position.copy(this.focus).add(new THREE.Vector3(5, 11, 6));
+    this.sun.target.position.copy(this.focus);
   }
 }
 
-new Game(document.querySelector<HTMLCanvasElement>('#c')!);
+const game = new Game(document.querySelector<HTMLCanvasElement>('#c')!);
+// Handy in the browser console during development; stripped from production builds.
+if (import.meta.env.DEV) Object.assign(window, { game });

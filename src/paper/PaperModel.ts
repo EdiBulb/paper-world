@@ -23,7 +23,12 @@ export class PaperModel {
   stepIndex = 0;
   private active: FoldStep | null = null;
 
-  constructor(readonly pattern: FoldPattern) {
+  constructor(public pattern: FoldPattern) {
+    this.reset();
+  }
+
+  setPattern(pattern: FoldPattern): void {
+    this.pattern = pattern;
     this.reset();
   }
 

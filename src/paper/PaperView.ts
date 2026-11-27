@@ -22,6 +22,8 @@ export class PaperView {
   private readonly q = new THREE.Quaternion();
   private readonly tmp = new THREE.Vector3();
 
+  private guideKey = '';
+
   /** 0 = flat, 1 = flap fully folded over. */
   progress = 0;
 
@@ -63,6 +65,9 @@ export class PaperView {
     const step = this.model.currentStep;
     this.guide.visible = visible && !!step;
     if (!step || !visible) return;
+    const key = `${this.model.pattern.id}:${this.model.stepIndex}`;
+    if (key === this.guideKey) return; // only rebuild the dashed line when the step changes
+    this.guideKey = key;
     const z = (this.model.topLayer + 1) * LAYER_GAP + 0.01;
     this.guide.geometry.setFromPoints(step.guide.map(([x, y]) => new THREE.Vector3(x, y, z)));
     this.guide.computeLineDistances();

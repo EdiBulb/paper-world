@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { polygonArea, reflect, signedArea, splitPolygon, type Vec2 } from './geometry2d';
 import { PaperModel } from './PaperModel';
-import { BOAT } from './patterns';
+import { BOAT, DOLL, DOLL_OUTLINE } from './patterns';
 
 const square: Vec2[] = [
   [-1, 1],
@@ -73,5 +73,33 @@ describe('PaperModel with the boat pattern', () => {
     }
     const [cx] = m.centre();
     expect(cx).toBeCloseTo(0);
+  });
+});
+
+describe('PaperModel with the doll pattern', () => {
+  it('keeps the paper area and ends in the doll outline', () => {
+    const m = new PaperModel(DOLL);
+    while (!m.isComplete) {
+      expect(m.begin()).toBe(true);
+      m.commit();
+      expect(m.totalArea()).toBeCloseTo(polygonArea(DOLL.sheet));
+    }
+    // The folded footprint (union of faces) has the outline's area: every face lies inside it.
+    for (const f of m.faces) {
+      for (const [x, y] of f.pts) {
+        expect(Math.abs(x)).toBeLessThanOrEqual(0.5 + 1e-9);
+        expect(y).toBeLessThanOrEqual(1.4 - Math.abs(x) + 1e-9 + (y <= 0.9 ? 1 : 0));
+      }
+    }
+    expect(polygonArea(DOLL_OUTLINE)).toBeCloseTo(1 * 2.8 - 2 * 0.125);
+  });
+
+  it('can switch patterns and start again', () => {
+    const m = new PaperModel(BOAT);
+    m.begin();
+    m.commit();
+    m.setPattern(DOLL);
+    expect(m.stepIndex).toBe(0);
+    expect(m.faces).toHaveLength(1);
   });
 });

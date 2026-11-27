@@ -1,15 +1,14 @@
 # Paper World · 종이 세상
 
-Fold a sheet of paper with swipes, tap it, and watch your paper boat come alive and drift down a river in a tiny paper diorama.
-
-This is **Phase 0** of a cozy sandbox game where everything you fold becomes a resident of your own little world. The goal of this phase is to answer one question: *does folding feel good enough that people want to fold again?*
+A cozy sandbox game where everything you fold comes alive. The first thing you fold is **you** — a paper doll — and then you fold boats to sail down the river and unfold new sheets of land, like a pop-up book.
 
 ## How to play
 
-1. Pick a paper colour.
-2. Swipe in the direction of the arrow to fold. Let go early and the paper springs back; go past ~40% and the fold lands.
-3. After four folds you have a paper hat — tap it to open it into a boat.
-4. Tap a boat to make it hop, drag sideways to look around, and fold another one.
+1. **Fold yourself.** Pick a colour and swipe along the arrows. Let go early and the paper springs back; go past ~40% and the fold lands. Tap the finished doll to wake it up.
+2. **Walk.** Tap the ground and your doll waddles there. Water and unopened land stop it.
+3. **Fold a boat.** Tap *종이배 접기* — you fold right where you stand, over the world. The boat launches at the nearest bank.
+4. **Sail.** Tap the boat to climb in. It drifts downstream, and closed pages of land unfold as you reach them. Tap a riverbank to hop off — including the far side.
+5. Drag sideways to turn the camera.
 
 ## Tech
 
@@ -17,6 +16,12 @@ This is **Phase 0** of a cozy sandbox game where everything you fold becomes a r
 - **Vitest** for the folding model
 - No assets: geometry is generated in code, sounds are synthesised with the Web Audio API
 - Deployed to GitHub Pages by a GitHub Actions workflow
+
+## Design notes
+
+- **Folding over the world, not on a separate screen.** The fold overlay is its own scene and camera. Each frame draws the world, clears only the depth buffer, then draws the paper on top — so the world stays visible, dimmed, behind the sheet.
+- **Pop-up book land.** Each sheet of land is a group pivoted on its near edge. Locked sheets stand upright showing a closed page; unlocking rotates the pivot flat, then pops the scenery up.
+- **No pathfinding.** The doll walks in a straight line and stops at the first spot it can't stand on (water, an unopened edge, a prop). In a world this small that reads as natural, and it keeps movement trivial to reason about.
 
 ## How the folding works
 
@@ -36,14 +41,17 @@ src/
 │   ├── geometry2d.ts      # pure 2D maths: split, reflect, area
 │   ├── PaperModel.ts      # fold state machine (no three.js — unit tested)
 │   ├── PaperView.ts       # three.js rendering of the model
-│   └── patterns.ts        # fold patterns (boat)
+│   └── patterns.ts        # fold patterns (doll, boat)
 ├── world/
-│   ├── Diorama.ts         # river, trees, house, hills
-│   └── Boats.ts           # boats drifting along the river curve
+│   ├── World.ts           # three sheets of land, river, lake, walkability
+│   ├── Character.ts       # the paper doll: tap-to-walk, waddle, hops
+│   └── Boats.ts           # boats you can board and ride downstream
+├── fold/
+│   └── FoldOverlay.ts     # folding on top of the world (own scene + camera)
 ├── fx/Confetti.ts
 ├── audio.ts               # Web Audio sound effects
 ├── ui.ts                  # DOM overlay
-└── main.ts                # game states, camera, input, loop
+└── main.ts                # game modes, follow camera, input, loop
 ```
 
 ## Run locally
@@ -59,7 +67,8 @@ npm run build    # type-check + production build into dist/
 
 | Phase | Scope | Gate to move on |
 | --- | --- | --- |
-| 0 — Prototype | One boat pattern, swipe folding, river diorama | 4 of 5 testers want to fold again |
+| 0 — Prototype ✅ | One boat pattern, swipe folding, river diorama | 4 of 5 testers want to fold again |
+| 0.2 — You are here | Fold yourself as a doll · tap to walk · ride boats · three sheets of land that unfold | Testers sail to the lake without help |
 | 1 — MVP | Boat, plane, frog · two paper types · fold a house · day/night · local save | Testers come back the next day on their own |
 | 2 — Expansion | Parts that add behaviour (wings, sail, legs) · daily paper · collection book · photo mode | Players make more custom friends than defaults |
 | 3 — Connection | Paper-plane letters to other players' worlds · shared patterns · scan real origami | — |
@@ -68,3 +77,4 @@ npm run build    # type-check + production build into dist/
 
 - The last move (opening the hat into a boat) is an animated transformation, not a simulated squash fold.
 - Only valley folds through all layers are supported so far.
+- Progress isn't saved yet; a reload starts a new world.

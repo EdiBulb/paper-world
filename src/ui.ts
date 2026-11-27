@@ -5,30 +5,22 @@ export const PAPER_COLORS = [
   { name: '민트', hex: '#42bf9b' },
 ] as const;
 
-export type GameState = 'fold' | 'ready' | 'alive' | 'world' | 'toFold';
-
-export interface UiView {
-  state: GameState;
-  step: number;
-  totalSteps: number;
-  stepLabel?: string;
-  launched: number;
-}
-
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 
-/** Thin DOM layer over the canvas. The game pushes a view; the UI never reads game state. */
+/** Thin DOM layer over the canvas. The game tells it what to show; it never reads game state. */
 export class Ui {
   onColor: (hex: string) => void = () => {};
-  onAgain: () => void = () => {};
+  onFold: () => void = () => {};
+  onClose: () => void = () => {};
   onMuteToggle: () => boolean = () => false;
 
   private readonly msg = $('#msg');
   private readonly sub = $('#sub');
   private readonly dots = $('#dots');
   private readonly swatches = $('#swatches');
-  private readonly again = $<HTMLButtonElement>('#again');
-  private readonly count = $('#count');
+  private readonly foldBtn = $<HTMLButtonElement>('#fold');
+  private readonly closeBtn = $<HTMLButtonElement>('#close');
+  private readonly progress = $('#progress');
   private readonly mute = $<HTMLButtonElement>('#mute');
   private readonly arrow = $('#arrow');
 
@@ -40,44 +32,38 @@ export class Ui {
     this.swatches.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.sw');
       if (!btn?.dataset.c) return;
-      for (const b of this.swatches.querySelectorAll('.sw')) b.setAttribute('aria-pressed', String(b === btn));
+      this.select(btn.dataset.c);
       this.onColor(btn.dataset.c);
     });
-    this.again.addEventListener('click', () => this.onAgain());
+    this.foldBtn.addEventListener('click', () => this.onFold());
+    this.closeBtn.addEventListener('click', () => this.onClose());
     this.mute.addEventListener('click', () => {
       this.mute.textContent = this.onMuteToggle() ? '소리 끔' : '소리 켬';
     });
   }
 
-  hideSwatches(): void {
-    this.swatches.hidden = true;
+  say(main: string, sub = ''): void {
+    this.msg.textContent = main;
+    this.sub.textContent = sub;
+    this.sub.hidden = !sub;
   }
 
-  render(v: UiView): void {
-    this.dots.innerHTML = Array.from({ length: v.totalSteps }, (_, i) => `<i class="${i < v.step ? 'on' : ''}"></i>`).join('');
-    this.dots.hidden = v.state === 'world';
-    this.swatches.hidden = !(v.state === 'fold' && v.step === 0);
-    this.again.hidden = v.state !== 'world';
-    this.count.hidden = v.launched === 0;
-    this.count.querySelector('b')!.textContent = String(v.launched);
+  /** Fold progress dots; pass null to hide them. */
+  steps(done: number | null, total = 0): void {
+    this.dots.hidden = done === null;
+    if (done === null) return;
+    this.dots.innerHTML = Array.from({ length: total }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('');
+  }
 
-    switch (v.state) {
-      case 'fold':
-        this.say(v.stepLabel ?? '', v.step === 0 ? '먼저 종이 색을 골라 보세요' : '');
-        break;
-      case 'ready':
-        this.say('톡 누르면 배로 펼쳐져요', '접은 모자를 펼치면 종이배가 돼요');
-        break;
-      case 'alive':
-        this.say('짠!');
-        break;
-      case 'world':
-        this.say('강물을 따라 둥실둥실', '배를 톡 누르면 폴짝 · 옆으로 끌면 둘러보기');
-        break;
-      case 'toFold':
-        this.say('새 종이를 꺼내는 중…');
-        break;
-    }
+  show(parts: { swatches: boolean; fold: boolean; close: boolean }): void {
+    this.swatches.hidden = !parts.swatches;
+    this.foldBtn.hidden = !parts.fold;
+    this.closeBtn.hidden = !parts.close;
+  }
+
+  land(open: number, total: number): void {
+    this.progress.hidden = false;
+    this.progress.innerHTML = `펼친 땅 <b>${open}</b>/${total}`;
   }
 
   /** Swipe hint at a screen position, pointing along `angle` (radians). */
@@ -90,9 +76,7 @@ export class Ui {
     this.arrow.style.opacity = '0';
   }
 
-  private say(main: string, sub = ''): void {
-    this.msg.textContent = main;
-    this.sub.textContent = sub;
-    this.sub.hidden = !sub;
+  private select(hex: string): void {
+    for (const b of this.swatches.querySelectorAll('.sw')) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.c === hex));
   }
 }

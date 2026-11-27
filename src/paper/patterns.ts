@@ -69,3 +69,52 @@ export const BOAT: FoldPattern = {
     },
   ],
 };
+
+/**
+ * Paper doll — the first thing every player folds, and who they play as.
+ * Both sides to the centre, then the top corners down to make a pointed head.
+ */
+export const DOLL: FoldPattern = {
+  id: 'doll',
+  name: '종이 인형',
+  sheet: BOAT.sheet,
+  steps: [
+    {
+      line: { a: [-0.5, 0], d: [0, 1] },
+      movingSide: [-0.8, 0],
+      swipe: [1, 0],
+      guide: [[-0.5, 1.48], [-0.5, -1.48]],
+      label: '왼쪽을 가운데로 접어요',
+    },
+    {
+      line: { a: [0.5, 0], d: [0, 1] },
+      movingSide: [0.8, 0],
+      swipe: [-1, 0],
+      guide: [[0.5, 1.48], [0.5, -1.48]],
+      label: '오른쪽도 가운데로 접어요',
+    },
+    {
+      line: { a: [-0.5, 0.9], d: [R, R] },
+      movingSide: [-0.45, 1.35],
+      swipe: [R, R],
+      guide: [[-0.56, 0.84], [0.06, 1.46]],
+      label: '왼쪽 위를 접어 머리를 만들어요',
+    },
+    {
+      line: { a: [0.5, 0.9], d: [R, -R] },
+      movingSide: [0.45, 1.35],
+      swipe: [-R, R],
+      guide: [[0.56, 0.84], [-0.06, 1.46]],
+      label: '오른쪽 위도 접어요',
+    },
+  ],
+};
+
+/** The silhouette a finished doll folds down to, used for the 3D character. */
+export const DOLL_OUTLINE: readonly Vec2[] = [
+  [-0.5, -1.4],
+  [0.5, -1.4],
+  [0.5, 0.9],
+  [0, 1.4],
+  [-0.5, 0.9],
+];
