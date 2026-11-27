@@ -17,6 +17,8 @@ export interface FoldStep {
 export interface FoldPattern {
   readonly id: string;
   readonly name: string;
+  /** Paper colour offered first (the player can still pick another). */
+  readonly suggestedColor?: string;
   /** Starting sheet, wound clockwise so the back of the paper faces up. */
   readonly sheet: readonly Vec2[];
   readonly steps: readonly FoldStep[];
@@ -118,3 +120,96 @@ export const DOLL_OUTLINE: readonly Vec2[] = [
   [0, 1.4],
   [-0.5, 0.9],
 ];
+
+const halfDown = BOAT.steps[0];
+
+/** Tree: two top corners to the centre for a pointed crown, then the bottom up. */
+export const TREE: FoldPattern = {
+  id: 'tree',
+  name: '나무',
+  suggestedColor: '#5fa452',
+  sheet: BOAT.sheet,
+  steps: [
+    {
+      line: { a: [-1, 0.4], d: [R, R] },
+      movingSide: [-0.9, 1.3],
+      swipe: [R, R],
+      guide: [[-1.06, 0.34], [0.06, 1.46]],
+      label: '왼쪽 위를 가운데로 접어요',
+    },
+    {
+      line: { a: [1, 0.4], d: [R, -R] },
+      movingSide: [0.9, 1.3],
+      swipe: [-R, R],
+      guide: [[1.06, 0.34], [-0.06, 1.46]],
+      label: '오른쪽 위도 가운데로',
+    },
+    {
+      line: { a: [0, -0.7], d: [1, 0] },
+      movingSide: [0, -1.1],
+      swipe: [0, -1],
+      guide: [[-1.08, -0.7], [1.08, -0.7]],
+      label: '아래를 위로 접어 올려요',
+    },
+  ],
+};
+
+/** House: fold in half, then two small corners down for the roof. */
+export const HOUSE: FoldPattern = {
+  id: 'house',
+  name: '집',
+  sheet: BOAT.sheet,
+  steps: [
+    halfDown,
+    {
+      line: { a: [-1, -0.5], d: [R, R] },
+      movingSide: [-0.9, -0.05],
+      swipe: [R, R],
+      guide: [[-1.06, -0.56], [-0.44, 0.06]],
+      label: '왼쪽 위를 접어 지붕을 만들어요',
+    },
+    {
+      line: { a: [1, -0.5], d: [R, -R] },
+      movingSide: [0.9, -0.05],
+      swipe: [-R, R],
+      guide: [[1.06, -0.56], [0.44, 0.06]],
+      label: '오른쪽 위도 접어요',
+    },
+  ],
+};
+
+/** Frog: fold in half, both sides to the middle, then the bottom up for the back legs. */
+export const FROG: FoldPattern = {
+  id: 'frog',
+  name: '개구리',
+  suggestedColor: '#42bf9b',
+  sheet: BOAT.sheet,
+  steps: [
+    halfDown,
+    {
+      line: { a: [-0.5, 0], d: [0, 1] },
+      movingSide: [-0.8, -0.5],
+      swipe: [1, 0],
+      guide: [[-0.5, 0.08], [-0.5, -1.48]],
+      label: '왼쪽을 가운데로 접어요',
+    },
+    {
+      line: { a: [0.5, 0], d: [0, 1] },
+      movingSide: [0.8, -0.5],
+      swipe: [-1, 0],
+      guide: [[0.5, 0.08], [0.5, -1.48]],
+      label: '오른쪽도 가운데로',
+    },
+    {
+      line: { a: [0, -0.9], d: [1, 0] },
+      movingSide: [0, -1.2],
+      swipe: [0, -1],
+      guide: [[-0.58, -0.9], [0.58, -0.9]],
+      label: '아래를 접어 뒷다리를 만들어요',
+    },
+  ],
+};
+
+/** Patterns the player can fold on the plain, in menu order. */
+export const BUILD_PATTERNS = [TREE, HOUSE, FROG] as const;
+export const ALL_PATTERNS = [DOLL, BOAT, TREE, HOUSE, FROG] as const;

@@ -1,6 +1,6 @@
 # Paper World · 종이 세상
 
-A cozy sandbox game where everything you fold comes alive. The first thing you fold is **you** — a paper doll — and then you fold boats to sail down the river and unfold new sheets of land, like a pop-up book.
+A cozy sandbox game where everything you fold comes alive. The first thing you fold is **you** — a paper doll. Then you fold a boat, sail down the river as new sheets of land unfold like a pop-up book, and step off onto an open plain where you fold trees, houses and frogs to build your own village.
 
 ## How to play
 
@@ -8,7 +8,8 @@ A cozy sandbox game where everything you fold comes alive. The first thing you f
 2. **Walk.** Tap the ground and your doll waddles there. Water and unopened land stop it.
 3. **Fold a boat.** Tap *종이배 접기* — you fold right where you stand, over the world. The boat launches at the nearest bank.
 4. **Sail.** Tap the boat to climb in. It drifts downstream, and closed pages of land unfold as you reach them. Tap a riverbank to hop off — including the far side.
-5. Drag sideways to turn the camera.
+5. **Build.** At the lake you step off onto *나의 들판*, a wide empty plain. Fold trees, houses and frogs; each appears just in front of you. Trees and houses stay put, frogs hop about.
+6. Drag sideways to turn the camera.
 
 ## Tech
 
@@ -21,6 +22,8 @@ A cozy sandbox game where everything you fold comes alive. The first thing you f
 
 - **Folding over the world, not on a separate screen.** The fold overlay is its own scene and camera. Each frame draws the world, clears only the depth buffer, then draws the paper on top — so the world stays visible, dimmed, behind the sheet.
 - **Pop-up book land.** Each sheet of land is a group pivoted on its near edge. Locked sheets stand upright showing a closed page; unlocking rotates the pivot flat, then pops the scenery up.
+- **Patterns are data.** Doll, boat, tree, house and frog are each a list of creases (`patterns.ts`). A parameterised test folds every pattern and checks that no step is a no-op and the paper's area never changes.
+- **Placement without overlap.** A placed thing becomes an obstacle; the next one searches outward for a spot clear of every obstacle by its own footprint.
 - **No pathfinding.** The doll walks in a straight line and stops at the first spot it can't stand on (water, an unopened edge, a prop). In a world this small that reads as natural, and it keeps movement trivial to reason about.
 
 ## How the folding works
@@ -41,9 +44,10 @@ src/
 │   ├── geometry2d.ts      # pure 2D maths: split, reflect, area
 │   ├── PaperModel.ts      # fold state machine (no three.js — unit tested)
 │   ├── PaperView.ts       # three.js rendering of the model
-│   └── patterns.ts        # fold patterns (doll, boat)
+│   └── patterns.ts        # fold patterns (doll, boat, tree, house, frog)
 ├── world/
-│   ├── World.ts           # three sheets of land, river, lake, walkability
+│   ├── World.ts           # sheets of land, river, lake, the plain, walkability
+│   ├── Crafts.ts          # trees, houses and frogs the player folds
 │   ├── Character.ts       # the paper doll: tap-to-walk, waddle, hops
 │   └── Boats.ts           # boats you can board and ride downstream
 ├── fold/
@@ -68,7 +72,8 @@ npm run build    # type-check + production build into dist/
 | Phase | Scope | Gate to move on |
 | --- | --- | --- |
 | 0 — Prototype ✅ | One boat pattern, swipe folding, river diorama | 4 of 5 testers want to fold again |
-| 0.2 — You are here | Fold yourself as a doll · tap to walk · ride boats · three sheets of land that unfold | Testers sail to the lake without help |
+| 0.2 ✅ | Fold yourself as a doll · tap to walk · ride boats · sheets of land that unfold | — |
+| 0.3 — You are here | Open plain at the end of the river · fold trees, houses and frogs to build | Testers want to keep building |
 | 1 — MVP | Boat, plane, frog · two paper types · fold a house · day/night · local save | Testers come back the next day on their own |
 | 2 — Expansion | Parts that add behaviour (wings, sail, legs) · daily paper · collection book · photo mode | Players make more custom friends than defaults |
 | 3 — Connection | Paper-plane letters to other players' worlds · shared patterns · scan real origami | — |

@@ -1,8 +1,6 @@
 import * as THREE from 'three';
 import { paperMaterial, seededRandom } from '../materials';
 
-const HALF_W = 3.8;
-const TILE_LEN = 10.6;
 const SAMPLES = 600;
 /** How far from the river's centre line the doll can stand (water half-width + body). */
 const BANK = 0.85;
@@ -31,17 +29,19 @@ export class Tile {
     readonly index: number,
     readonly name: string,
     readonly zNear: number,
+    readonly length: number,
+    readonly halfWidth: number,
   ) {
     this.pivot.position.z = zNear;
     this.pivot.add(this.content);
   }
 
   get zFar(): number {
-    return this.zNear - TILE_LEN;
+    return this.zNear - this.length;
   }
 
   get centreZ(): number {
-    return this.zNear - TILE_LEN / 2;
+    return this.zNear - this.length / 2;
   }
 
   contains(z: number): boolean {
@@ -55,14 +55,15 @@ export class Tile {
 }
 
 /**
- * The paper world: three sheets of land along one river that ends in a lake.
+ * The paper world: sheets of land along one river. The river ends in a lake at the
+ * edge of the last, widest sheet — the open plain where the player builds freely.
  * Only the first sheet is open at the start; riding a boat downstream opens the rest.
  */
 export class World {
   readonly root = new THREE.Group();
   readonly river: THREE.CatmullRomCurve3;
   readonly length: number;
-  readonly lake = { x: 0, z: -23.2, r: 1.75 };
+  readonly lake = { x: 0, z: -19.0, r: 1.6 };
   readonly tiles: Tile[];
   /** Called when a sheet finishes unfolding. */
   onUnlocked: (tile: Tile) => void = () => {};
@@ -78,13 +79,17 @@ export class World {
     this.river = new THREE.CatmullRomCurve3(
       [
         [0.6, 5.3], [-1.7, 3.2], [1.3, 1.1], [-1.1, -1.1], [1.4, -3.1], [0.2, -5.3],
-        [-1.5, -7.8], [1.2, -10.5], [-1.0, -13.2], [0.8, -15.9], [-1.2, -18.6], [0.3, -21.5], [0, -23.2],
+        [-1.5, -7.8], [1.2, -10.5], [-1.0, -13.2], [0.6, -15.6], [-0.4, -17.6], [0, -19.0],
       ].map(([x, z]) => new THREE.Vector3(x, 0, z)),
     );
     this.length = this.river.getLength();
     this.samples = this.river.getSpacedPoints(SAMPLES);
 
-    this.tiles = [new Tile(0, '시작 마을', 5.3), new Tile(1, '꽃 들판', -5.3), new Tile(2, '숲속 호수', -15.9)];
+    this.tiles = [
+      new Tile(0, '시작 마을', 5.3, 10.6, 3.8),
+      new Tile(1, '꽃 들판', -5.3, 10.6, 3.8),
+      new Tile(2, '나의 들판', -15.9, 16, 6.2),
+    ];
     for (const tile of this.tiles) {
       this.buildGround(tile);
       this.buildRiver(tile, 1.5, 0.006, '#ecdcaa');
@@ -93,7 +98,7 @@ export class World {
     }
     this.decorateVillage(this.tiles[0]);
     this.decorateMeadow(this.tiles[1]);
-    this.decorateForest(this.tiles[2]);
+    this.decoratePlain(this.tiles[2]);
     this.buildRipples();
 
     this.tiles[0].unlocked = true;
@@ -141,11 +146,21 @@ export class World {
     return new THREE.Vector3(-t.z, 0, t.x).normalize();
   }
 
+  /** The last, widest sheet where the player builds. */
+  get plain(): Tile {
+    return this.tiles[this.tiles.length - 1];
+  }
+
+  /** Something placed in the world that the doll should walk around. */
+  addObstacle(x: number, z: number, r: number): void {
+    this.obstacles.push([x, z, r]);
+  }
+
   /** Can the doll stand here? Open land only: not water, not off an unopened edge, not inside a prop. */
   walkable(x: number, z: number): boolean {
-    if (Math.abs(x) > HALF_W - 0.25) return false;
     const tile = this.tileAt(z);
     if (!tile || !tile.unlocked) return false;
+    if (Math.abs(x) > tile.halfWidth - 0.25) return false;
     if (z > this.tiles[0].zNear - 0.25) return false;
     const next = this.tiles[tile.index + 1];
     if (z < tile.zFar + 0.25 && (!next || !next.unlocked)) return false;
@@ -154,13 +169,19 @@ export class World {
     return this.riverDistance(x, z) >= BANK;
   }
 
-  /** The standable spot nearest (x, z), searching outwards in rings. */
-  nearestWalkable(x: number, z: number): THREE.Vector3 {
+  /**
+   * The standable spot nearest (x, z), searching outwards in rings.
+   * `clearance` keeps that much extra room from every obstacle — used when placing
+   * something with its own footprint so it doesn't overlap what's already there.
+   */
+  nearestWalkable(x: number, z: number, clearance = 0): THREE.Vector3 {
+    const clear = (px: number, pz: number) =>
+      this.obstacles.every(([ox, oz, r]) => Math.hypot(px - ox, pz - oz) >= r + clearance);
     for (let r = 0; r <= 4; r += 0.2) {
       for (let a = 0; a < Math.PI * 2; a += Math.PI / 12) {
         const px = x + Math.cos(a) * r;
         const pz = z + Math.sin(a) * r;
-        if (this.walkable(px, pz)) return new THREE.Vector3(px, 0, pz);
+        if (this.walkable(px, pz) && clear(px, pz)) return new THREE.Vector3(px, 0, pz);
       }
     }
     return new THREE.Vector3(x, 0, z);
@@ -231,10 +252,10 @@ export class World {
 
   private buildGround(tile: Tile): void {
     const cream = paperMaterial('#efe6d2');
-    const top = new THREE.Mesh(new THREE.BoxGeometry(HALF_W * 2, 0.5, TILE_LEN), [cream, cream, paperMaterial('#a9d08e'), cream, cream, cream]);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(tile.halfWidth * 2, 0.5, tile.length), [cream, cream, paperMaterial('#a9d08e'), cream, cream, cream]);
     top.position.copy(tile.local(0, -0.25, tile.centreZ));
     top.receiveShadow = true;
-    const under = new THREE.Mesh(new THREE.BoxGeometry(HALF_W * 2 + 0.3, 0.22, TILE_LEN + 0.02), paperMaterial('#f6efe0'));
+    const under = new THREE.Mesh(new THREE.BoxGeometry(tile.halfWidth * 2 + 0.3, 0.22, tile.length + 0.02), paperMaterial('#f6efe0'));
     under.position.copy(tile.local(0, -0.6, tile.centreZ));
     tile.content.add(top, under);
   }
@@ -311,7 +332,7 @@ export class World {
     draw();
     void document.fonts?.ready.then(draw);
 
-    const g = new THREE.PlaneGeometry(HALF_W * 2, TILE_LEN).rotateX(-Math.PI / 2).translate(0, 0.03, -TILE_LEN / 2);
+    const g = new THREE.PlaneGeometry(tile.halfWidth * 2, tile.length).rotateX(-Math.PI / 2).translate(0, 0.03, -tile.length / 2);
     const mat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.95, side: THREE.DoubleSide, transparent: true });
     const mesh = new THREE.Mesh(g, mat);
     mesh.castShadow = true;
@@ -330,8 +351,8 @@ export class World {
   private scatter(tile: Tile, count: number, minRiver: number, spacing: number): [number, number][] {
     const out: [number, number][] = [];
     for (let tries = 0; tries < count * 30 && out.length < count; tries++) {
-      const x = (this.rand() - 0.5) * (HALF_W * 2 - 0.8);
-      const z = tile.zFar + 0.4 + this.rand() * (TILE_LEN - 0.8);
+      const x = (this.rand() - 0.5) * (tile.halfWidth * 2 - 0.8);
+      const z = tile.zFar + 0.4 + this.rand() * (tile.length - 0.8);
       if (this.riverDistance(x, z) < minRiver) continue;
       if (Math.hypot(x - this.lake.x, z - this.lake.z) < this.lake.r + 0.9) continue;
       if (this.obstacles.some(([ox, oz, r]) => Math.hypot(x - ox, z - oz) < r + 0.2)) continue;
@@ -394,7 +415,8 @@ export class World {
     for (const [x, z] of this.scatter(tile, 7, 1.05, 0.9)) this.add(tile, this.tree(0.9 + this.rand() * 0.4), x, z);
   }
 
-  private decorateForest(tile: Tile): void {
+  /** Mostly empty on purpose: this is where the player's own creations go. */
+  private decoratePlain(tile: Tile): void {
     const sand = new THREE.Mesh(new THREE.CircleGeometry(this.lake.r + 0.35, 24).rotateX(-Math.PI / 2), paperMaterial('#ecdcaa'));
     sand.position.y = 0.007;
     const water = new THREE.Mesh(new THREE.CircleGeometry(this.lake.r, 24).rotateX(-Math.PI / 2), paperMaterial('#62acd6'));
@@ -404,6 +426,16 @@ export class World {
       this.add(tile, m, this.lake.x, this.lake.z);
       m.castShadow = false;
     }
-    for (const [x, z] of this.scatter(tile, 26, 1.05, 0.6)) this.add(tile, this.tree(0.9 + this.rand() * 0.5), x, z);
+    const petal = new THREE.CircleGeometry(0.07, 6).rotateX(-Math.PI / 2);
+    for (const [x, z] of this.scatter(tile, 30, 0.85, 0.6)) {
+      const flower = new THREE.Mesh(petal, paperMaterial(FLOWERS[Math.floor(this.rand() * FLOWERS.length)], THREE.DoubleSide));
+      flower.position.y = 0.02;
+      this.add(tile, flower, x, z);
+    }
+    // a few trees hugging the far edges frame the open space
+    for (const [x, z] of this.scatter(tile, 8, 1.2, 1.2)) {
+      if (Math.abs(x) < tile.halfWidth - 1.4 && z > tile.zFar + 1.4) continue;
+      this.add(tile, this.tree(1 + this.rand() * 0.4), x, z);
+    }
   }
 }

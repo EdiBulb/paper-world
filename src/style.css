@@ -35,3 +35,10 @@ button:focus-visible{outline:3px solid #5aa9e6;outline-offset:3px}
 [hidden]{display:none!important}
 #bottom .ghost{background:var(--card);font-size:15px;padding:10px 20px;border-radius:999px;min-height:44px}
 #bottom{align-items:center}
+#patterns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center;background:var(--card);padding:8px 10px;border-radius:999px}
+#patterns .label{font-family:Jua,sans-serif;font-size:15px;color:var(--soft);padding:0 4px 0 6px}
+#patterns button{background:var(--ink);color:#fff8ec;font-family:Jua,sans-serif;font-size:16px;padding:10px 16px;border-radius:999px;min-height:44px;box-shadow:0 3px 0 rgba(0,0,0,.22)}
+#patterns button:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.22)}
+#patterns button.new{animation:wiggle .9s ease-in-out 3}
+@keyframes wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}
+@media (prefers-reduced-motion:reduce){#patterns button.new{animation:none}}

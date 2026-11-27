@@ -72,6 +72,12 @@ export class Sfx {
     this.tone(1047, 0.9, 0.33, 'sine', 0.08);
   }
 
+  /** A frog's croak: two quick low chirps sliding down. */
+  croak(): void {
+    this.tone(220, 0.12, 0, 'square', 0.05, 140);
+    this.tone(200, 0.14, 0.14, 'square', 0.05, 120);
+  }
+
   boing(): void {
     this.tone(300, 0.25, 0, 'sine', 0.18, 720);
   }

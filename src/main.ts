@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import './style.css';
 import { Sfx, haptic } from './audio';
 import { FoldOverlay } from './fold/FoldOverlay';
-import { BOAT, DOLL, type FoldPattern } from './paper/patterns';
+import { ALL_PATTERNS, BOAT, BUILD_PATTERNS, DOLL, type FoldPattern } from './paper/patterns';
 import { PAPER_COLORS, Ui } from './ui';
 import { Boats, type Boat } from './world/Boats';
 import { Character } from './world/Character';
+import { Crafts, FOOTPRINT, type CraftKind } from './world/Crafts';
 import { World } from './world/World';
 
 /**
@@ -33,6 +34,7 @@ class Game {
   private readonly sfx = new Sfx();
   private readonly world = new World();
   private readonly boats = new Boats(this.world);
+  private readonly crafts = new Crafts(this.world);
   private readonly overlay: FoldOverlay;
   private readonly ui: Ui;
   private player: Character | null = null;
@@ -42,7 +44,9 @@ class Game {
   private time = 0;
   private ride: Boat | null = null;
   private pendingBoard: Boat | null = null;
-  private atLake = false;
+  /** Reached the plain: building patterns unlocked. */
+  private onPlain = false;
+  private builtSomething = false;
   private flashUntil = 0;
   private unfoldingTile: number | null = null;
 
@@ -98,10 +102,15 @@ class Game {
 
     this.ui = new Ui(this.color);
     this.ui.onColor = (hex) => {
-      this.color = hex;
+      // Only remember the player's own pick for patterns without a suggested colour.
+      if (!this.overlay.pattern.suggestedColor) this.color = hex;
       this.overlay.setColor(hex);
     };
-    this.ui.onFold = () => this.startFolding(BOAT);
+    this.ui.onFold = (id) => {
+      const pattern = ALL_PATTERNS.find((p) => p.id === id);
+      if (pattern) this.startFolding(pattern);
+    };
+    this.crafts.onCroak = () => this.sfx.croak();
     this.ui.onClose = () => {
       this.overlay.cancel();
       this.mode = 'world';
@@ -124,7 +133,9 @@ class Game {
     this.player?.stop();
     this.pendingBoard = null;
     this.mode = 'folding';
-    this.overlay.open(pattern, this.color);
+    const color = pattern.suggestedColor ?? this.color;
+    this.ui.select(color);
+    this.overlay.open(pattern, color);
   }
 
   /** The overlay finished a piece: put it into the world. */
@@ -134,13 +145,44 @@ class Game {
       const home = this.world.nearestWalkable(-2.0, 2.2); // just in front of the house
       this.player.place(home.x, home.z);
       this.scene.add(this.player.root);
-    } else if (this.player) {
+    } else if (pattern.id === BOAT.id && this.player) {
       const p = this.player.position;
       this.boats.spawnNear(p.x, p.z, color);
+    } else if (this.player) {
+      this.placeInFront(pattern.id as CraftKind, color);
+      this.builtSomething = true;
     }
     this.sfx.boing();
     this.mode = 'world';
     this.refresh();
+  }
+
+  /** Put a freshly folded thing on the ground just ahead of the doll. */
+  private placeInFront(kind: CraftKind, color: string): void {
+    const player = this.player!;
+    const facing = player.root.rotation.y;
+    const room = FOOTPRINT[kind];
+    const ahead = player.position.clone().add(new THREE.Vector3(Math.sin(facing), 0, Math.cos(facing)).multiplyScalar(0.9 + room));
+    const spot = this.world.nearestWalkable(ahead.x, ahead.z, room);
+    this.crafts.place(kind, color, spot.x, spot.z, facing + Math.PI);
+  }
+
+  /** The boat reached the lake: step off onto the plain and unlock building. */
+  private arriveAtPlain(): void {
+    const boat = this.ride;
+    const player = this.player;
+    if (!boat || !player) return;
+    const lake = this.world.lake;
+    const spot = this.world.nearestWalkable(lake.x + 0.4, lake.z - lake.r - 1.4);
+    this.mode = 'hopping';
+    this.boats.dock(boat, spot.x, spot.z);
+    player.jumpTo(spot, () => {
+      this.ride = null;
+      this.onPlain = true;
+      this.mode = 'world';
+      this.sfx.chime();
+      this.refresh();
+    }, 0.7);
   }
 
   private board(boat: Boat): void {
@@ -199,6 +241,8 @@ class Game {
       close: folding && !isDoll && (ov.phase === 'folding' || ov.phase === 'opening'),
       fold: this.mode === 'world' && !!this.player,
     });
+    const menu = this.onPlain ? [BOAT, ...BUILD_PATTERNS] : [BOAT];
+    this.ui.setPatterns(menu, this.onPlain && !this.builtSomething ? BUILD_PATTERNS.map((p) => p.id) : []);
     this.ui.steps(folding && ov.phase !== 'alive' ? ov.model.stepIndex : null, ov.pattern.steps.length);
     if (this.player) this.ui.land(this.world.unlockedCount, this.world.tiles.length);
     if (this.time < this.flashUntil) return;
@@ -210,18 +254,19 @@ class Game {
         this.ui.say('짠!');
       } else {
         const step = ov.model.currentStep;
-        this.ui.say(step?.label ?? '', ov.untouched ? (isDoll ? '먼저 나를 만들 종이 색을 골라요' : '종이배 색을 골라요') : '');
+        this.ui.say(step?.label ?? '', ov.untouched ? (isDoll ? '먼저 나를 만들 종이 색을 골라요' : `${ov.pattern.name} 색을 골라요`) : '');
       }
       return;
     }
     switch (this.mode) {
       case 'world':
-        if (!this.boats.list.length) this.ui.say('강 건너가 궁금하다면?', '땅을 톡 누르면 걸어가요 · 종이배를 접어 보세요');
-        else if (this.atLake && this.world.unlockedCount === this.world.tiles.length) this.ui.say('세 장의 땅을 모두 펼쳤어요', '더 넓은 세상은 다음 업데이트에서!');
+        if (this.onPlain && !this.builtSomething) this.ui.say('나의 들판에 도착했어요!', '나무·집·개구리를 접어 마음껏 꾸며 보세요');
+        else if (this.onPlain) this.ui.say('나의 들판', `접어서 만든 것 ${this.crafts.count}개 · 계속 꾸며 보세요`);
+        else if (!this.boats.list.length) this.ui.say('강 건너가 궁금하다면?', '땅을 톡 누르면 걸어가요 · 종이배를 접어 보세요');
         else this.ui.say('배를 톡 눌러 타 보세요', '배 가까이에서 누르면 올라타요');
         break;
       case 'riding':
-        this.ui.say(this.atLake ? '호수에 도착했어요!' : '강을 따라 내려가요', '강가를 톡 누르면 내려요');
+        this.ui.say('강을 따라 내려가요', this.world.unlockedCount < this.world.tiles.length ? '강 끝에 무엇이 있을까요?' : '강가를 톡 누르면 내려요');
         break;
       case 'unfolding': {
         const tile = this.unfoldingTile !== null ? this.world.tiles[this.unfoldingTile] : null;
@@ -332,6 +377,7 @@ class Game {
     this.world.update(dt);
     this.updateRide(dt);
     this.boats.update(dt, this.time);
+    this.crafts.update(dt, this.time);
     this.updatePlayer(dt);
     this.updateMarker(dt);
     this.updateCamera(dt);
@@ -353,7 +399,7 @@ class Game {
   private updateRide(dt: number): void {
     const boat = this.ride;
     if (!boat || this.mode !== 'riding') return;
-    const lakeU = 1 - 1.1 / this.world.length;
+    const lakeU = 1 - (this.world.lake.r - 0.3) / this.world.length;
     const nextU = Math.min(lakeU, boat.u + (RIDE_SPEED / this.world.length) * dt);
     // Look a little ahead so the boat stops before the closed page, not inside it.
     const ahead = this.world.river.getPointAt(Math.min(lakeU, nextU + 0.4 / this.world.length));
@@ -367,10 +413,7 @@ class Game {
     }
     boat.u = nextU;
     boat.lane *= Math.exp(-dt * 2);
-    if (nextU >= lakeU && !this.atLake) {
-      this.atLake = true;
-      this.refresh();
-    }
+    if (nextU >= lakeU) this.arriveAtPlain();
   }
 
   private updatePlayer(dt: number): void {

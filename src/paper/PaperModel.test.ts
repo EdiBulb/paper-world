@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { polygonArea, reflect, signedArea, splitPolygon, type Vec2 } from './geometry2d';
 import { PaperModel } from './PaperModel';
-import { BOAT, DOLL, DOLL_OUTLINE } from './patterns';
+import { ALL_PATTERNS, BOAT, DOLL, DOLL_OUTLINE } from './patterns';
 
 const square: Vec2[] = [
   [-1, 1],
@@ -101,5 +101,23 @@ describe('PaperModel with the doll pattern', () => {
     m.setPattern(DOLL);
     expect(m.stepIndex).toBe(0);
     expect(m.faces).toHaveLength(1);
+  });
+});
+
+describe.each(ALL_PATTERNS.map((p) => [p.id, p] as const))('pattern %s', (_id, pattern) => {
+  it('every step moves some paper and the area never changes', () => {
+    const m = new PaperModel(pattern);
+    const area = polygonArea(pattern.sheet);
+    for (const step of pattern.steps) {
+      expect(m.movingSign(step)).not.toBe(0);
+      expect(m.begin()).toBe(true);
+      m.commit();
+      expect(m.totalArea()).toBeCloseTo(area);
+    }
+    expect(m.isComplete).toBe(true);
+  });
+
+  it('every swipe direction is a unit vector', () => {
+    for (const step of pattern.steps) expect(Math.hypot(...step.swipe)).toBeCloseTo(1);
   });
 });

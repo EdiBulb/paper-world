@@ -3,6 +3,7 @@ export const PAPER_COLORS = [
   { name: '노랑', hex: '#f2b93b' },
   { name: '하늘', hex: '#5aa9e6' },
   { name: '민트', hex: '#42bf9b' },
+  { name: '초록', hex: '#5fa452' },
 ] as const;
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -10,7 +11,7 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)
 /** Thin DOM layer over the canvas. The game tells it what to show; it never reads game state. */
 export class Ui {
   onColor: (hex: string) => void = () => {};
-  onFold: () => void = () => {};
+  onFold: (patternId: string) => void = () => {};
   onClose: () => void = () => {};
   onMuteToggle: () => boolean = () => false;
 
@@ -18,7 +19,8 @@ export class Ui {
   private readonly sub = $('#sub');
   private readonly dots = $('#dots');
   private readonly swatches = $('#swatches');
-  private readonly foldBtn = $<HTMLButtonElement>('#fold');
+  private readonly patterns = $('#patterns');
+  private patternKey = '';
   private readonly closeBtn = $<HTMLButtonElement>('#close');
   private readonly progress = $('#progress');
   private readonly mute = $<HTMLButtonElement>('#mute');
@@ -35,7 +37,10 @@ export class Ui {
       this.select(btn.dataset.c);
       this.onColor(btn.dataset.c);
     });
-    this.foldBtn.addEventListener('click', () => this.onFold());
+    this.patterns.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-id]');
+      if (btn?.dataset.id) this.onFold(btn.dataset.id);
+    });
     this.closeBtn.addEventListener('click', () => this.onClose());
     this.mute.addEventListener('click', () => {
       this.mute.textContent = this.onMuteToggle() ? '소리 끔' : '소리 켬';
@@ -57,8 +62,18 @@ export class Ui {
 
   show(parts: { swatches: boolean; fold: boolean; close: boolean }): void {
     this.swatches.hidden = !parts.swatches;
-    this.foldBtn.hidden = !parts.fold;
+    this.patterns.hidden = !parts.fold;
     this.closeBtn.hidden = !parts.close;
+  }
+
+  /** The fold menu. Buttons whose id is in `fresh` wiggle to say they're new. */
+  setPatterns(items: readonly { id: string; name: string }[], fresh: readonly string[] = []): void {
+    const key = items.map((i) => i.id).join();
+    if (key === this.patternKey) return;
+    this.patternKey = key;
+    this.patterns.innerHTML =
+      '<span class="label">접기</span>' +
+      items.map((i) => `<button type="button" data-id="${i.id}" class="${fresh.includes(i.id) ? 'new' : ''}">${i.name}</button>`).join('');
   }
 
   land(open: number, total: number): void {
@@ -76,7 +91,7 @@ export class Ui {
     this.arrow.style.opacity = '0';
   }
 
-  private select(hex: string): void {
+  select(hex: string): void {
     for (const b of this.swatches.querySelectorAll('.sw')) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.c === hex));
   }
 }
