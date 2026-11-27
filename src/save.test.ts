@@ -14,6 +14,7 @@ const valid: SaveData = {
     { kind: 'tree', color: '#5fa452', x: 2, z: -24, facing: 0.5 },
     { kind: 'frog', color: '#42bf9b', x: -1, z: -25, facing: 3 },
   ],
+  revived: { doll: '#5aa9e6', boat: '#f2b93b', tree: '#5fa452' },
   savedAt: 1764000000000,
 };
 
@@ -61,6 +62,13 @@ describe('parseSave', () => {
     const save = parseSave(JSON.stringify({ ...valid, unlocked: 0, boats: [{ color: '#ffffff', u: 7, lane: -9 }] }))!;
     expect(save.unlocked).toBe(1);
     expect(save.boats[0]).toEqual({ color: '#ffffff', u: 1, lane: -0.5 });
+  });
+
+  it('keeps only well-formed revived entries, and older saves without them still load', () => {
+    const save = parseSave(JSON.stringify({ ...valid, revived: { tree: '#5fa452', 'BAD ID': '#ffffff', frog: 'green', __proto__x: 1 } }))!;
+    expect(save.revived).toEqual({ tree: '#5fa452' });
+    const { revived: _drop, ...older } = valid;
+    expect(parseSave(JSON.stringify(older))!.revived).toEqual({});
   });
 
   it('survives storage that throws', () => {

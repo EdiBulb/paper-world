@@ -11,7 +11,6 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)
 /** Thin DOM layer over the canvas. The game tells it what to show; it never reads game state. */
 export class Ui {
   onColor: (hex: string) => void = () => {};
-  onFold: (patternId: string) => void = () => {};
   onClose: () => void = () => {};
   onMuteToggle: () => boolean = () => false;
   onAction: (act: 'move' | 'remove' | 'done') => void = () => {};
@@ -21,8 +20,7 @@ export class Ui {
   private readonly sub = $('#sub');
   private readonly dots = $('#dots');
   private readonly swatches = $('#swatches');
-  private readonly patterns = $('#patterns');
-  private patternKey = '';
+  private readonly bookButton = $('#book-btn');
   private readonly closeBtn = $<HTMLButtonElement>('#close');
   private readonly progress = $('#progress');
   private readonly mute = $<HTMLButtonElement>('#mute');
@@ -41,10 +39,6 @@ export class Ui {
       if (!btn?.dataset.c) return;
       this.select(btn.dataset.c);
       this.onColor(btn.dataset.c);
-    });
-    this.patterns.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-id]');
-      if (btn?.dataset.id) this.onFold(btn.dataset.id);
     });
     this.closeBtn.addEventListener('click', () => this.onClose());
     this.actions.addEventListener('click', (e) => {
@@ -81,18 +75,8 @@ export class Ui {
   show(parts: { swatches: boolean; fold: boolean; close: boolean; actions?: boolean }): void {
     this.actions.hidden = !parts.actions;
     this.swatches.hidden = !parts.swatches;
-    this.patterns.hidden = !parts.fold;
+    this.bookButton.hidden = !parts.fold;
     this.closeBtn.hidden = !parts.close;
-  }
-
-  /** The fold menu. Buttons whose id is in `fresh` wiggle to say they're new. */
-  setPatterns(items: readonly { id: string; name: string }[], fresh: readonly string[] = []): void {
-    const key = items.map((i) => i.id).join();
-    if (key === this.patternKey) return;
-    this.patternKey = key;
-    this.patterns.innerHTML =
-      '<span class="label">접기</span>' +
-      items.map((i) => `<button type="button" data-id="${i.id}" class="${fresh.includes(i.id) ? 'new' : ''}">${i.name}</button>`).join('');
   }
 
   /** Label the action bar with what's selected, and show whether "move" is armed. */

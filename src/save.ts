@@ -34,6 +34,8 @@ export interface SaveData {
   player: { x: number; z: number };
   boats: SavedBoat[];
   crafts: SavedCraft[];
+  /** Book entry id → colour it was first revived in. */
+  revived: Record<string, string>;
   savedAt: number;
 }
 
@@ -44,6 +46,14 @@ const LIMIT = { boats: 20, crafts: 200 };
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isColor = (v: unknown): v is string => typeof v === 'string' && COLOR.test(v);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const ENTRY_ID = /^[a-z0-9-]{1,32}$/;
+
+function revived(v: unknown): Record<string, string> {
+  if (!isObj(v)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, c] of Object.entries(v)) if (ENTRY_ID.test(k) && isColor(c)) out[k] = c;
+  return out;
+}
 
 function boat(v: unknown): SavedBoat | null {
   if (!isObj(v) || !isColor(v.color) || !isNum(v.u) || !isNum(v.lane)) return null;
@@ -80,6 +90,7 @@ export function parseSave(raw: string | null): SaveData | null {
     player: { x: v.player.x, z: v.player.z },
     boats,
     crafts,
+    revived: revived(v.revived),
     savedAt: isNum(v.savedAt) ? v.savedAt : 0,
   };
 }

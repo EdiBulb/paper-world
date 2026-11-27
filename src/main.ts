@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import './style.css';
 import { Sfx, haptic } from './audio';
 import { FoldOverlay } from './fold/FoldOverlay';
-import { ALL_PATTERNS, BOAT, BUILD_PATTERNS, DOLL, type FoldPattern } from './paper/patterns';
+import { BookView } from './BookView';
+import { entryForPattern } from './book';
+import { josa } from './korean';
+import { ALL_PATTERNS, BOAT, DOLL, type FoldPattern } from './paper/patterns';
 import { PAPER_COLORS, Ui } from './ui';
 import { Boats, type Boat } from './world/Boats';
 import { Character } from './world/Character';
@@ -53,6 +56,9 @@ class Game {
   private builtSomething = false;
   /** "Move" is armed for the selected craft: the next ground tap moves it. */
   private moving = false;
+  private readonly book = new BookView(ALL_PATTERNS);
+  /** Book entry id → colour it was first revived in. */
+  private revived: Record<string, string> = {};
   private readonly store = storage();
   private saveTimer = 0;
   private resetting = false;
@@ -102,8 +108,10 @@ class Game {
       this.sfx.crinkle(0.7);
       haptic(20);
     };
-    this.world.onUnlocked = () => {
+    this.world.onUnlocked = (tile) => {
       this.sfx.chime();
+      if (tile === this.world.plain) this.onPlain = true;
+      this.book.markNew(true); // a new chapter opened
       this.unfoldingTile = null;
       if (this.mode === 'unfolding') this.mode = 'riding';
       this.refresh();
@@ -115,7 +123,7 @@ class Game {
       if (!this.overlay.pattern.suggestedColor) this.color = hex;
       this.overlay.setColor(hex);
     };
-    this.ui.onFold = (id) => {
+    this.book.onPick = (id) => {
       const pattern = ALL_PATTERNS.find((p) => p.id === id);
       if (pattern) this.startFolding(pattern);
     };
@@ -156,6 +164,11 @@ class Game {
     for (const tile of this.world.tiles.slice(0, s.unlocked)) this.world.unlockNow(tile);
     this.onPlain = s.onPlain;
     this.builtSomething = s.built;
+    // Saves from before the book existed have no record: rebuild it from what's in the world.
+    this.revived = { ...s.revived };
+    this.revived.doll ??= s.dollColor;
+    if (s.boats[0]) this.revived.boat ??= s.boats[0].color;
+    for (const c of s.crafts) this.revived[c.kind] ??= c.color;
     for (const b of s.boats) this.boats.restore(b.color, b.u, b.lane);
     for (const c of s.crafts) this.crafts.place(c.kind, c.color, c.x, c.z, c.facing);
     this.player = new Character(s.dollColor);
@@ -182,6 +195,7 @@ class Game {
       player: { x: Math.round(p.x * 1000) / 1000, z: Math.round(p.z * 1000) / 1000 },
       boats: this.boats.snapshot(),
       crafts: this.crafts.snapshot(),
+      revived: this.revived,
       savedAt: Date.now(),
     });
   }
@@ -240,7 +254,19 @@ class Game {
     }
     this.sfx.boing();
     this.mode = 'world';
+    this.wake(pattern, color);
     this.refresh();
+  }
+
+  /** First time a resident is folded: record it in the book and say so. */
+  private wake(pattern: FoldPattern, color: string): void {
+    const entry = entryForPattern(pattern.id);
+    if (!entry || this.revived[entry.id]) return;
+    this.revived = { ...this.revived, [entry.id]: color };
+    this.book.markNew(true);
+    const who = entry.id === 'doll' ? '내가' : josa(entry.name, '이', '가');
+    this.flash(`${who} 깨어났어요!`, '종이접기 책에 솔의 메모가 생겼어요');
+    this.save();
   }
 
   /** Put a freshly folded thing on the ground just ahead of the doll. */
@@ -331,8 +357,7 @@ class Game {
     });
     const picked = this.crafts.current;
     if (picked) this.ui.actionsFor(CRAFT_NAMES[picked.kind], this.moving);
-    const menu = this.onPlain ? [BOAT, ...BUILD_PATTERNS] : [BOAT];
-    this.ui.setPatterns(menu, this.onPlain && !this.builtSomething ? BUILD_PATTERNS.map((p) => p.id) : []);
+    this.book.update({ openLands: this.world.unlockedCount, revived: this.revived });
     this.ui.steps(folding && ov.phase !== 'alive' ? ov.model.stepIndex : null, ov.pattern.steps.length);
     if (this.player) this.ui.land(this.world.unlockedCount, this.world.tiles.length);
     if (this.time < this.flashUntil) return;
@@ -352,9 +377,9 @@ class Game {
       case 'world':
         if (picked && this.moving) this.ui.say('옮길 곳을 톡 눌러요', '빈 땅을 누르면 폴짝 옮겨 가요');
         else if (picked) this.ui.say(`${OBJECT_NAMES[picked.kind]} 골랐어요`, '옮기거나 치울 수 있어요');
-        else if (this.onPlain && !this.builtSomething) this.ui.say('나의 들판에 도착했어요!', '나무·집·개구리를 접어 마음껏 꾸며 보세요');
+        else if (this.onPlain && !this.builtSomething) this.ui.say('나의 들판에 도착했어요!', '종이접기 책에 새 장이 열렸어요 · 주민을 깨워 보세요');
         else if (this.onPlain) this.ui.say('나의 들판', `만든 것 ${this.crafts.count}개 · 톡 누르면 옮기거나 치울 수 있어요`);
-        else if (!this.boats.list.length) this.ui.say('강 건너가 궁금하다면?', '땅을 톡 누르면 걸어가요 · 종이배를 접어 보세요');
+        else if (!this.boats.list.length) this.ui.say('강 건너가 궁금하다면?', '땅을 톡 누르면 걸어가요 · 종이접기 책에서 배를 접어요');
         else this.ui.say('배를 톡 눌러 타 보세요', '배 가까이에서 누르면 올라타요');
         break;
       case 'riding':
@@ -581,7 +606,7 @@ class Game {
       zoom = 1.15;
     } else if (this.player) {
       target = this.player.position.clone().setY(0);
-      if (this.onPlain) zoom = 1.3; // building wants a wider view
+      if (this.world.plain.unlocked && this.world.plain.contains(target.z)) zoom = 1.3; // building wants a wider view
     } else {
       target = new THREE.Vector3(0, 0, 0);
       zoom = 1.6;

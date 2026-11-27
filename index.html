@@ -13,7 +13,7 @@
 <canvas id="c" aria-label="종이를 접는 3D 화면"></canvas>
 <div id="ui">
   <header class="top">
-    <div class="brand">종이 세상<span>프로토타입 0.4</span></div>
+    <div class="brand">종이 세상<span>프로토타입 0.5</span></div>
     <div class="right">
       <span id="progress" hidden></span>
       <button id="reset" class="chip" type="button">처음부터</button>
@@ -27,7 +27,10 @@
   </div>
   <div id="bottom">
     <div id="swatches" role="group" aria-label="종이 색"></div>
-    <div id="patterns" role="group" aria-label="접을 것 고르기" hidden></div>
+    <button id="book-btn" type="button" hidden>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 5.5c3-1.2 6-1 9 .8v13c-3-1.8-6-2-9-.8z" fill="#f2b93b"/><path d="M21 5.5c-3-1.2-6-1-9 .8v13c3-1.8 6-2 9-.8z" fill="#e4574a"/><path d="M12 6.3v13" stroke="#3b3127" stroke-width="1.2"/></svg>
+      종이접기 책<span id="book-badge" hidden></span>
+    </button>
     <div id="actions" role="group" aria-label="고른 것 다루기" hidden>
       <span class="label" id="actions-label"></span>
       <button type="button" data-act="move">옮기기</button>
@@ -35,6 +38,20 @@
       <button type="button" data-act="done" class="ghost">닫기</button>
     </div>
     <button id="close" class="ghost" type="button" hidden>그만 접기</button>
+  </div>
+</div>
+<div id="book" role="dialog" aria-modal="true" aria-labelledby="book-title" hidden>
+  <div class="sheet">
+    <header>
+      <div>
+        <h2 id="book-title">종이접기 책</h2>
+        <p id="book-count"></p>
+        <div class="meter"><i id="book-bar"></i></div>
+      </div>
+      <button id="book-close" type="button" aria-label="책 덮기">덮기</button>
+    </header>
+    <nav id="book-tabs" role="tablist" aria-label="책의 장"></nav>
+    <div id="book-grid"></div>
   </div>
 </div>
 <div id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" hidden>
