@@ -71,7 +71,10 @@ export class Boats {
 
   /** Launch a boat at the river point nearest (x, z), on that bank's side. */
   spawnNear(x: number, z: number, color: string): Boat {
-    const u = Math.min(0.97, this.world.nearestU(x, z));
+    // Moor a boat's length downstream of any boat already waiting here.
+    const gap = 1.3 / this.world.length;
+    let u = Math.min(0.97, this.world.nearestU(x, z));
+    while (u < 0.97 && this.list.some((b) => Math.abs(b.u - u) < gap)) u += gap;
     const p = this.world.river.getPointAt(u);
     const n = this.world.normalAt(u);
     const side = Math.sign((x - p.x) * n.x + (z - p.z) * n.z) || 1;

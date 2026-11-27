@@ -7,10 +7,10 @@ export type { CraftKind };
 
 const MAX_CRAFTS = 80;
 /** How much room each kind blocks for the walking doll. */
-export const FOOTPRINT: Record<CraftKind, number> = { tree: 0.35, house: 0.7, frog: 0 };
-export const CRAFT_NAMES: Record<CraftKind, string> = { tree: '나무', house: '집', frog: '개구리' };
+export const FOOTPRINT: Record<CraftKind, number> = { tree: 0.35, house: 0.7, frog: 0, mailbox: 0.25, pond: 0.65 };
+export const CRAFT_NAMES: Record<CraftKind, string> = { tree: '나무', house: '집', frog: '개구리', mailbox: '우체통', pond: '연못' };
 /** Height of each model's middle, for screen-space picking. */
-const PICK_HEIGHT: Record<CraftKind, number> = { tree: 0.8, house: 0.5, frog: 0.15 };
+const PICK_HEIGHT: Record<CraftKind, number> = { tree: 0.8, house: 0.5, frog: 0.15, mailbox: 0.45, pond: 0.05 };
 
 const elastic = (x: number) =>
   x <= 0 ? 0 : x >= 1 ? 1 : Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1;
@@ -66,11 +66,11 @@ export class Crafts {
   }
 
   place(kind: CraftKind, color: string, x: number, z: number, facing: number): Craft {
-    const group = kind === 'tree' ? tree(color) : kind === 'house' ? house(color) : frog(color);
+    const group = MODELS[kind](color);
     group.position.set(x, 0, z);
     group.rotation.y = facing;
     group.scale.setScalar(0.001);
-    group.traverse((o) => (o.castShadow = true));
+    if (kind !== 'pond') group.traverse((o) => (o.castShadow = true));
     this.world.root.add(group);
     const obstacle = FOOTPRINT[kind] ? this.world.addObstacle(x, z, FOOTPRINT[kind]) : null;
     const craft: Craft = { kind, color, group, obstacle, pop: 0, phase: Math.random() * 6, wait: 1 + Math.random() * 2, hop: null, leaving: 0 };
@@ -183,17 +183,29 @@ export class Crafts {
   private wander(c: Craft, dt: number): void {
     c.wait -= dt;
     if (c.wait > 0 || c.pop < 1) return;
+    // Frogs drift towards the nearest pond within reach, then potter about beside it.
+    const here = c.group.position;
+    let pond: THREE.Vector3 | null = null;
+    for (const p of this.list) {
+      if (p.kind !== 'pond' || p.leaving) continue;
+      const d = p.group.position.distanceTo(here);
+      if (d < 6 && (!pond || d < pond.distanceTo(here))) pond = p.group.position;
+    }
+    let best: { to: THREE.Vector3; angle: number; score: number } | null = null;
     for (let i = 0; i < 6; i++) {
       const angle = Math.random() * Math.PI * 2;
       const dist = 0.6 + Math.random() * 0.6;
-      const to = c.group.position.clone().add(new THREE.Vector3(Math.sin(angle) * dist, 0, Math.cos(angle) * dist)).setY(0);
-      if (this.world.walkable(to.x, to.z)) {
-        c.group.rotation.y = angle;
-        c.hop = { from: c.group.position.clone().setY(0), to, t: 0, duration: 0.5, height: 0.35 };
-        return;
-      }
+      const to = here.clone().add(new THREE.Vector3(Math.sin(angle) * dist, 0, Math.cos(angle) * dist)).setY(0);
+      if (!this.world.walkable(to.x, to.z)) continue;
+      const score = pond && pond.distanceTo(here) > 1.4 ? -to.distanceTo(pond) : Math.random();
+      if (!best || score > best.score) best = { to, angle, score };
     }
-    c.wait = 1; // boxed in: try again later
+    if (!best) {
+      c.wait = 1; // boxed in: try again later
+      return;
+    }
+    c.group.rotation.y = best.angle;
+    c.hop = { from: here.clone().setY(0), to: best.to, t: 0, duration: 0.5, height: 0.35 };
   }
 
   private dispose(c: Craft): void {
@@ -262,3 +274,36 @@ function frog(color: string): THREE.Group {
   g.add(body);
   return g;
 }
+
+function mailbox(color: string): THREE.Group {
+  const g = new THREE.Group();
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.45, 5), paperMaterial('#9b7653'));
+  post.position.y = 0.225;
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.26), paperMaterial(color));
+  box.position.y = 0.6;
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.34, 8, 1, false, 0, Math.PI), paperMaterial(color));
+  lid.rotation.z = Math.PI / 2;
+  lid.rotation.y = Math.PI / 2;
+  lid.position.y = 0.75;
+  const slot = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.035), new THREE.MeshBasicMaterial({ color: 0x2b2420 }));
+  slot.position.set(0, 0.66, 0.131);
+  const flag = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.16, 0.08), paperMaterial('#f2b93b'));
+  flag.position.set(0.18, 0.7, 0);
+  g.add(post, box, lid, slot, flag);
+  return g;
+}
+
+function pond(color: string): THREE.Group {
+  const g = new THREE.Group();
+  const bank = new THREE.Mesh(new THREE.CircleGeometry(0.72, 8).rotateX(-Math.PI / 2), paperMaterial('#ecdcaa'));
+  bank.position.y = 0.012;
+  const water = new THREE.Mesh(new THREE.CircleGeometry(0.6, 8).rotateX(-Math.PI / 2), paperMaterial(color));
+  water.position.y = 0.02;
+  const pad = new THREE.Mesh(new THREE.CircleGeometry(0.13, 7, 0.4, Math.PI * 1.8).rotateX(-Math.PI / 2), paperMaterial('#5fa452'));
+  pad.position.set(0.2, 0.028, 0.12);
+  bank.receiveShadow = water.receiveShadow = true;
+  g.add(bank, water, pad);
+  return g;
+}
+
+const MODELS: Record<CraftKind, (color: string) => THREE.Group> = { tree, house, frog, mailbox, pond };

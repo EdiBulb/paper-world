@@ -91,3 +91,23 @@ button:focus-visible{outline:3px solid #5aa9e6;outline-offset:3px}
 #book .hint{margin:0 0 8px;font-size:13px;color:inherit}
 #book .card.ready .hint{color:#b0583e}
 #book .card{word-break:keep-all;overflow-wrap:anywhere}
+#mail-btn{position:relative;display:inline-flex;align-items:center;gap:8px;background:#e4574a;color:#fff8ec;font-family:Jua,sans-serif;font-size:18px;padding:12px 20px 12px 16px;border-radius:999px;min-height:52px;box-shadow:0 3px 0 rgba(0,0,0,.22)}
+#mail-btn:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.22)}
+#mail-badge{position:absolute;top:-4px;right:-2px;min-width:22px;height:22px;border-radius:99px;background:#f2b93b;color:var(--ink);border:2px solid #fff8ec;font-size:13px;line-height:18px;text-align:center}
+#mail{position:fixed;inset:0;z-index:9;background:rgba(59,49,39,.35);display:flex;align-items:flex-end;justify-content:center;padding:max(12px,env(safe-area-inset-top)) 0 0}
+#mail .sheet{width:min(560px,100%);max-height:88vh;overflow:auto;background:#fbf5e8;border-radius:22px 22px 0 0;padding:18px 18px max(20px,env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.18)}
+#mail header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:10px}
+#mail-title{margin:0;font-family:Jua,sans-serif;font-size:24px}
+#mail-stars{margin:2px 0 0;color:var(--soft);font-size:14px}
+#mail-stars .stars{color:#f2b93b;font-size:18px;letter-spacing:2px;margin-right:6px}
+#mail-stars .stars i{font-style:normal;color:#d8c9ae}
+#mail-close{background:#efe6d2;border-radius:999px;padding:10px 18px;font-family:Jua,sans-serif;font-size:16px;min-height:44px}
+#mail-list{display:grid;gap:10px}
+#mail .letter{background:#fffdf7;border:1.5px solid #eadfca;border-radius:16px;padding:12px 14px;word-break:keep-all}
+#mail .letter .from{margin:0 0 4px;font-family:Jua,sans-serif;font-size:16px;display:flex;justify-content:space-between;gap:8px}
+#mail .letter .from span{font-family:'Gowun Dodum',sans-serif;font-size:12px;color:#b88a1a}
+#mail .letter .text{margin:0;font-size:15px;line-height:1.5}
+#mail .letter .note{margin:6px 0 0;font-size:12px;color:var(--soft)}
+#mail .letter.done{background:#f4ecdb;color:#6b5b48}
+#mail .letter.diary{background:#fff6d8;border-color:#f2d98a}
+#mail .empty{margin:6px 2px;color:var(--soft);font-size:14px}

@@ -3,6 +3,8 @@ import './style.css';
 import { Sfx, haptic } from './audio';
 import { FoldOverlay } from './fold/FoldOverlay';
 import { BookView } from './BookView';
+import { MailView } from './MailView';
+import { newlyDone, openQuests, type WorldFacts } from './quests';
 import { entryForPattern } from './book';
 import { josa } from './korean';
 import { ALL_PATTERNS, BOAT, DOLL, type FoldPattern } from './paper/patterns';
@@ -29,7 +31,7 @@ const LEAP_REACH = 4;
 const BASE_OFFSET = new THREE.Vector3(0, 5.4, 5.0);
 /** Seconds between autosaves. */
 const SAVE_EVERY = 2;
-const OBJECT_NAMES: Record<CraftKind, string> = { tree: '나무를', house: '집을', frog: '개구리를' };
+const OBJECT_NAMES: Record<CraftKind, string> = { tree: '나무를', house: '집을', frog: '개구리를', mailbox: '우체통을', pond: '연못을' };
 
 class Game {
   private readonly renderer: THREE.WebGLRenderer;
@@ -61,6 +63,9 @@ class Game {
   private revived: Record<string, string> = {};
   private readonly store = storage();
   private saveTimer = 0;
+  private readonly mail = new MailView();
+  /** Ids of finished requests. */
+  private quests: string[] = [];
   private resetting = false;
   private flashUntil = 0;
   private unfoldingTile: number | null = null;
@@ -169,6 +174,7 @@ class Game {
     this.revived.doll ??= s.dollColor;
     if (s.boats[0]) this.revived.boat ??= s.boats[0].color;
     for (const c of s.crafts) this.revived[c.kind] ??= c.color;
+    this.quests = [...s.quests];
     for (const b of s.boats) this.boats.restore(b.color, b.u, b.lane);
     for (const c of s.crafts) this.crafts.place(c.kind, c.color, c.x, c.z, c.facing);
     this.player = new Character(s.dollColor);
@@ -180,6 +186,8 @@ class Game {
     this.mode = 'world';
     this.flash('다시 왔네요!', this.onPlain ? '나의 들판에서 이어서 꾸며요' : '이어서 놀아요');
     this.refresh();
+    this.checkQuests();
+    this.mail.markAllSeen();
   }
 
   private save(): void {
@@ -196,8 +204,32 @@ class Game {
       boats: this.boats.snapshot(),
       crafts: this.crafts.snapshot(),
       revived: this.revived,
+      quests: this.quests,
       savedAt: Date.now(),
     });
+  }
+
+  // ---------- requests ----------
+
+  private facts(): WorldFacts {
+    const crafts: Record<string, number> = {};
+    for (const c of this.crafts.snapshot()) crafts[c.kind] = (crafts[c.kind] ?? 0) + 1;
+    return { revived: this.revived, boatColors: this.boats.list.map((b) => b.color), crafts };
+  }
+
+  /** Hand out a paper star for every open request the world now satisfies, and refresh the mailbox. */
+  private checkQuests(): void {
+    const facts = this.facts();
+    const done = newlyDone(facts, this.quests);
+    if (done.length) {
+      this.quests = [...this.quests, ...done.map((q) => q.id)];
+      this.sfx.chime();
+      haptic(20);
+      this.flash(`${done[0].fromName}의 부탁을 들어줬어요!`, '종이별 하나가 유리병에 담겼어요 ★');
+      this.save();
+    }
+    this.mail.enabled = !!this.revived.mailbox;
+    this.mail.update(openQuests(facts, this.quests), this.quests);
   }
 
   // ---------- selection ----------
@@ -213,6 +245,7 @@ class Game {
       haptic(15);
       this.moving = false;
       this.save();
+      this.checkQuests();
     } else {
       this.crafts.select(null);
       this.moving = false;
@@ -255,6 +288,7 @@ class Game {
     this.sfx.boing();
     this.mode = 'world';
     this.wake(pattern, color);
+    this.checkQuests();
     this.refresh();
   }
 
@@ -265,7 +299,7 @@ class Game {
     this.revived = { ...this.revived, [entry.id]: color };
     this.book.markNew(true);
     const who = entry.id === 'doll' ? '내가' : josa(entry.name, '이', '가');
-    this.flash(`${who} 깨어났어요!`, '종이접기 책에 솔의 메모가 생겼어요');
+    this.flash(`${who} 깨어났어요!`, entry.id === 'mailbox' ? '이제 주민들의 편지가 와요' : '종이접기 책에 솔의 메모가 생겼어요');
     this.save();
   }
 
@@ -355,6 +389,7 @@ class Game {
       fold: this.mode === 'world' && !!this.player && !this.crafts.current,
       actions: this.mode === 'world' && !!this.crafts.current,
     });
+    this.mail.show(this.mode === 'world' && !!this.player && !this.crafts.current);
     const picked = this.crafts.current;
     if (picked) this.ui.actionsFor(CRAFT_NAMES[picked.kind], this.moving);
     this.book.update({ openLands: this.world.unlockedCount, revived: this.revived });
@@ -406,7 +441,10 @@ class Game {
         /* synthetic events can't be captured */
       }
       this.pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, moved: 0 };
-      if (this.overlay.visible && this.overlay.down()) this.ui.show({ swatches: false, fold: false, close: false });
+      if (this.overlay.visible && this.overlay.down()) {
+        this.ui.show({ swatches: false, fold: false, close: false });
+        this.mail.show(false);
+      }
     });
 
     canvas.addEventListener('pointermove', (e) => {

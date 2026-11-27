@@ -210,6 +210,63 @@ export const FROG: FoldPattern = {
   ],
 };
 
-/** Patterns the player can fold on the plain, in menu order. */
-export const BUILD_PATTERNS = [TREE, HOUSE, FROG] as const;
-export const ALL_PATTERNS = [DOLL, BOAT, TREE, HOUSE, FROG] as const;
+
+/** Mailbox: fold in half, both sides to the middle, then the top down for the lid. */
+export const MAILBOX: FoldPattern = {
+  id: 'mailbox',
+  name: '우체통',
+  suggestedColor: '#e4574a',
+  sheet: BOAT.sheet,
+  steps: [
+    halfDown,
+    FROG.steps[1],
+    FROG.steps[2],
+    {
+      line: { a: [0, -0.3], d: [1, 0] },
+      movingSide: [0, -0.1],
+      swipe: [0, 1],
+      guide: [[-0.58, -0.3], [0.58, -0.3]],
+      label: '위를 접어 뚜껑을 만들어요',
+    },
+  ],
+};
+
+/** Pond: fold all four corners in. */
+export const POND: FoldPattern = {
+  id: 'pond',
+  name: '연못',
+  suggestedColor: '#5aa9e6',
+  sheet: BOAT.sheet,
+  steps: [
+    {
+      line: { a: [-1, 0.8], d: [R, R] },
+      movingSide: [-0.9, 1.3],
+      swipe: [R, R],
+      guide: [[-1.06, 0.74], [-0.34, 1.46]],
+      label: '왼쪽 위 모서리를 접어요',
+    },
+    {
+      line: { a: [1, 0.8], d: [R, -R] },
+      movingSide: [0.9, 1.3],
+      swipe: [-R, R],
+      guide: [[1.06, 0.74], [0.34, 1.46]],
+      label: '오른쪽 위 모서리도 접어요',
+    },
+    {
+      line: { a: [-1, -0.8], d: [R, -R] },
+      movingSide: [-0.9, -1.3],
+      swipe: [R, -R],
+      guide: [[-1.06, -0.74], [-0.34, -1.46]],
+      label: '왼쪽 아래 모서리를 접어요',
+    },
+    {
+      line: { a: [1, -0.8], d: [R, R] },
+      movingSide: [0.9, -1.3],
+      swipe: [-R, -R],
+      guide: [[1.06, -0.74], [0.34, -1.46]],
+      label: '마지막 모서리까지 접으면 연못!',
+    },
+  ],
+};
+
+export const ALL_PATTERNS = [DOLL, BOAT, MAILBOX, TREE, HOUSE, FROG, POND] as const;

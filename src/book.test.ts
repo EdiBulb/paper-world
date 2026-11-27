@@ -29,6 +29,7 @@ describe('entry states', () => {
     expect(entryState(ch1, ch1.entries[0], start)).toBe('revived');
     expect(entryState(ch1, ch1.entries[1], start)).toBe('ready');
     expect(entryState(ch1, ch1.entries[2], start)).toBe('sleeping');
+    expect(entryState(ch1, ch1.entries[4], start)).toBe('ready'); // the mailbox
     expect(entryState(ch3, ch3.entries[0], start)).toBe('locked');
   });
 
@@ -42,6 +43,13 @@ describe('entry states', () => {
     const p = { openLands: 1, revived: { doll: '#e4574a', tree: '#5fa452' } };
     expect(canFold(ch3, ch3.entries[0], p)).toBe(false);
     expect(canFold(ch1, ch1.entries[2], p)).toBe(false); // sleeping: no pattern yet
+  });
+
+  it('the pond stays asleep until the frog who finds it is awake', () => {
+    const pond = ch3.entries[3];
+    expect(entryState(ch3, pond, { openLands: 3, revived: {} })).toBe('sleeping');
+    expect(canFold(ch3, pond, { openLands: 3, revived: {} })).toBe(false);
+    expect(entryState(ch3, pond, { openLands: 3, revived: { frog: '#42bf9b' } })).toBe('ready');
   });
 
   it('there is only one me', () => {

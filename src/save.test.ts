@@ -15,6 +15,7 @@ const valid: SaveData = {
     { kind: 'frog', color: '#42bf9b', x: -1, z: -25, facing: 3 },
   ],
   revived: { doll: '#5aa9e6', boat: '#f2b93b', tree: '#5fa452' },
+  quests: ['boat-friend'],
   savedAt: 1764000000000,
 };
 
@@ -69,6 +70,7 @@ describe('parseSave', () => {
     expect(save.revived).toEqual({ tree: '#5fa452' });
     const { revived: _drop, ...older } = valid;
     expect(parseSave(JSON.stringify(older))!.revived).toEqual({});
+    expect(parseSave(JSON.stringify({ ...valid, quests: ['ok-id', 5, '<script>'] }))!.quests).toEqual(['ok-id']);
   });
 
   it('survives storage that throws', () => {

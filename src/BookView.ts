@@ -55,8 +55,10 @@ export class BookView {
   }
 
   update(state: BookProgress): void {
+    // Re-render only on a real change, so an open book's buttons aren't replaced under a finger.
+    const changed = state.openLands !== this.state.openLands || JSON.stringify(state.revived) !== JSON.stringify(this.state.revived);
     this.state = state;
-    if (this.isOpen) this.render();
+    if (this.isOpen && changed) this.render();
   }
 
   /** A dot on the book button: there's something new to read. */

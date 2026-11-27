@@ -3,7 +3,7 @@
  * validation can be unit-tested. Anything read back is treated as untrusted:
  * a bad field drops that item (or the whole save), never crashes the game.
  */
-export type CraftKind = 'tree' | 'house' | 'frog';
+export type CraftKind = 'tree' | 'house' | 'frog' | 'mailbox' | 'pond';
 
 export const SAVE_KEY = 'paper-world/save';
 export const SAVE_VERSION = 1;
@@ -36,10 +36,12 @@ export interface SaveData {
   crafts: SavedCraft[];
   /** Book entry id → colour it was first revived in. */
   revived: Record<string, string>;
+  /** Ids of finished requests. */
+  quests: string[];
   savedAt: number;
 }
 
-const KINDS: readonly CraftKind[] = ['tree', 'house', 'frog'];
+const KINDS: readonly CraftKind[] = ['tree', 'house', 'frog', 'mailbox', 'pond'];
 const COLOR = /^#[0-9a-f]{6}$/i;
 const LIMIT = { boats: 20, crafts: 200 };
 
@@ -91,6 +93,7 @@ export function parseSave(raw: string | null): SaveData | null {
     boats,
     crafts,
     revived: revived(v.revived),
+    quests: Array.isArray(v.quests) ? v.quests.filter((q): q is string => typeof q === 'string' && ENTRY_ID.test(q)).slice(0, 100) : [],
     savedAt: isNum(v.savedAt) ? v.savedAt : 0,
   };
 }
