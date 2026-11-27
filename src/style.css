@@ -1,0 +1,35 @@
+/* VOICE: 따뜻하고 조용한 손놀이, 말수 적은 안내
+   IDEA: 책상 위 색종이 한 장과, 그 종이로 만든 작은 디오라마
+   PICTURE: 화면 전체가 3D 장면 — 접는 종이, 그리고 강이 흐르는 종이 마을
+   COLOUR and TYPE: 크라프트 책상색 바탕, 종이색이 주인공 / Jua 안내 + Gowun Dodum 보조
+   LAYOUT: 위에 짧은 안내 카드, 가운데 종이, 아래 색종이 고르기 */
+:root{color-scheme:light;--desk:#e9dcc4;--ink:#3b3127;--soft:#7a6a58;--card:rgba(255,251,243,.93)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--desk);color:var(--ink);font:16px/1.5 'Gowun Dodum',system-ui,sans-serif;-webkit-user-select:none;user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#ui{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;padding:max(14px,env(safe-area-inset-top)) 16px max(18px,env(safe-area-inset-bottom))}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.brand{font-family:Jua,sans-serif;font-size:20px;white-space:nowrap}
+.brand span{font-family:'Gowun Dodum',sans-serif;font-size:13px;color:var(--soft);margin-left:6px}
+.right{display:flex;gap:8px;align-items:center}
+#count{font-size:14px;background:var(--card);padding:8px 12px;border-radius:999px;white-space:nowrap}
+button{pointer-events:auto;font:inherit;color:var(--ink);border:0;cursor:pointer}
+button:focus-visible{outline:3px solid #5aa9e6;outline-offset:3px}
+#mute{background:var(--card);border-radius:999px;padding:8px 14px;font-size:14px;min-height:40px;white-space:nowrap}
+#guide{margin-top:10px;align-self:center;text-align:center;background:var(--card);padding:10px 20px 12px;border-radius:18px;max-width:min(520px,100%);box-shadow:0 2px 0 rgba(59,49,39,.08)}
+#dots{display:flex;gap:6px;justify-content:center;margin-bottom:6px}
+#dots i{width:8px;height:8px;border-radius:50%;background:#d8c9ae;transition:background .3s}
+#dots i.on{background:var(--ink)}
+#msg{margin:0;font-family:Jua,sans-serif;font-size:clamp(18px,4.8vw,22px);line-height:1.3;text-wrap:balance}
+#sub{margin:4px 0 0;font-size:14px;color:var(--soft)}
+#bottom{margin-top:auto;display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
+#swatches{display:flex;gap:12px;background:var(--card);padding:10px 14px;border-radius:999px}
+.sw{width:44px;height:44px;border-radius:50%;box-shadow:inset 0 -4px 0 rgba(0,0,0,.13)}
+.sw[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:3px}
+#again{background:var(--ink);color:#fff8ec;font-family:Jua,sans-serif;font-size:18px;padding:12px 26px;border-radius:999px;min-height:50px;box-shadow:0 3px 0 rgba(0,0,0,.22)}
+#again:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.22)}
+#arrow{position:fixed;left:0;top:0;width:70px;height:70px;margin:-35px 0 0 -35px;pointer-events:none;opacity:0;transition:opacity .25s}
+#arrow svg{width:100%;height:100%;animation:nudge 1.2s ease-in-out infinite}
+@keyframes nudge{0%{transform:translateX(-12px);opacity:0}30%{opacity:1}100%{transform:translateX(18px);opacity:0}}
+@media (prefers-reduced-motion:reduce){#arrow svg{animation:none}}
+[hidden]{display:none!important}
